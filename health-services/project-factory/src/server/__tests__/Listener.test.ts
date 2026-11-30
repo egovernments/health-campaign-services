@@ -69,6 +69,8 @@ jest.mock('../config', () => {
         KAFKA_NON_CENTRAL_INSTANCE_TOPICS: '',
         KAFKA_TOPIC_LARGE_MESSAGE_MAX_BYTES: 4194304,
         KAFKA_CONSUMER_RETRIES: 10,
+        KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS: 10000,
+        KAFKA_CONSUMER_REBALANCE_TIMEOUT_MS: 600000,
       },
       user: {
         KAFKA_CONSUMER_MAX_CONCURRENT: 5,
@@ -124,7 +126,11 @@ jest.mock('../utils/attendanceSyncUtils', () => ({
 
 import config from '../config';
 import { logger } from '../utils/logger';
-import { listener } from '../kafka/Listener';
+import { Kafka } from 'kafkajs';
+import { listener, keepSessionAlive } from '../kafka/Listener';
+
+const consumerOptionsAtLoad: Record<string, unknown>[] = jest.mocked(Kafka).mock.results
+  .flatMap((result: any) => (result.value?.consumer?.mock?.calls ?? []).map((call: any[]) => call[0]));
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -684,6 +690,85 @@ describe('Kafka Listener', () => {
         eachMessage(createMessage('hcm-mapping-batch', { batchNumber: 2 }, '9'))
       ).resolves.toBeUndefined();
       expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Error processing message'));
+    });
+  });
+
+  describe('Session Keep-Alive During Long Handlers', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('Scenario 21: heartbeats on the configured interval while a handler runs past sessionTimeout, and stops once it completes', async () => {
+      let releaseHandler: (() => void) | undefined;
+      mockHandleTaskForCampaign.mockImplementationOnce(
+        () => new Promise<void>(resolve => { releaseHandler = resolve; })
+      );
+      await listener();
+      jest.useFakeTimers();
+
+      const heartbeat = jest.fn().mockResolvedValue(undefined);
+      const eachMessage = getEachMessageCallback();
+      const inFlight = eachMessage({ ...createMessage('start-admin-console-task', { task: {} }), heartbeat });
+
+      jest.advanceTimersByTime(85000);
+      expect(heartbeat).toHaveBeenCalledTimes(8);
+
+      releaseHandler!();
+      await inFlight;
+      jest.advanceTimersByTime(60000);
+      expect(heartbeat).toHaveBeenCalledTimes(8);
+    });
+
+    it('Scenario 22: a rejected heartbeat (e.g. rebalance in progress) is logged and does not fail the handler', async () => {
+      let releaseHandler: (() => void) | undefined;
+      mockHandleTaskForCampaign.mockImplementationOnce(
+        () => new Promise<void>(resolve => { releaseHandler = resolve; })
+      );
+      await listener();
+      jest.useFakeTimers();
+
+      const heartbeat = jest.fn().mockRejectedValue(new Error('REBALANCE_IN_PROGRESS'));
+      const eachMessage = getEachMessageCallback();
+      const inFlight = eachMessage({ ...createMessage('start-admin-console-task', { task: {} }), heartbeat });
+
+      jest.advanceTimersByTime(10000);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('heartbeat during message processing failed'));
+
+      releaseHandler!();
+      await expect(inFlight).resolves.toBeUndefined();
+      expect(mockHandleTaskForCampaign).toHaveBeenCalledTimes(1);
+    });
+
+    it('Scenario 23: the heartbeat timer is cleared even when the handler throws', async () => {
+      mockHandleTaskForCampaign.mockRejectedValueOnce(new Error('task failed'));
+      await listener();
+      jest.useFakeTimers();
+
+      const heartbeat = jest.fn().mockResolvedValue(undefined);
+      const eachMessage = getEachMessageCallback();
+      await eachMessage({ ...createMessage('start-admin-console-task', { task: {} }), heartbeat });
+
+      jest.advanceTimersByTime(60000);
+      expect(heartbeat).not.toHaveBeenCalled();
+    });
+
+    it('Scenario 25: the consumer is created with the configured rebalanceTimeout so a busy member is not evicted mid-task', () => {
+      expect(consumerOptionsAtLoad).toHaveLength(1);
+      expect(consumerOptionsAtLoad[0]).toMatchObject({ groupId: 'test-group', rebalanceTimeout: 600000 });
+    });
+
+    it('Scenario 24: keepSessionAlive is a no-op without a heartbeat function or with a non-positive interval', () => {
+      jest.useFakeTimers();
+      const heartbeat = jest.fn().mockResolvedValue(undefined);
+
+      keepSessionAlive(undefined, 1000)();
+      const stopWithZero = keepSessionAlive(heartbeat, 0);
+      jest.advanceTimersByTime(5000);
+      stopWithZero();
+
+      expect(heartbeat).not.toHaveBeenCalled();
     });
   });
 });

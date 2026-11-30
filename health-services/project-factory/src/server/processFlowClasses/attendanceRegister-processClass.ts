@@ -524,11 +524,15 @@ export class TemplateClass {
                 !conflictingServiceCodes.has(p.serviceCode) &&
                 !boundaryChangedServiceCodes.has(p.serviceCode)
             );
-            const registersToUpdate = payloads
-                .filter(p => existingServiceCodes.has(p.serviceCode))
+            const sameCampaignPayloads = payloads.filter(p => existingServiceCodes.has(p.serviceCode));
+            const changedPayloads = sameCampaignPayloads.filter(
+                p => !this.isUnchangedRegister(p, existingByServiceCode.get(p.serviceCode))
+            );
+            const registersToUpdate = changedPayloads
                 .map(p => this.mergeWithExistingRegister(p, existingByServiceCode.get(p.serviceCode)));
+            const unchangedCount = sameCampaignPayloads.length - changedPayloads.length;
 
-            logger.info(`${newRegisters.length} new registers to create, ${registersToUpdate.length} existing to update`);
+            logger.info(`${newRegisters.length} new registers to create, ${registersToUpdate.length} existing to update, ${unchangedCount} unchanged (no update sent)`);
 
             const BATCH_SIZE = config.attendanceRegister.registerApiBatchSize;
 
@@ -560,6 +564,22 @@ export class TemplateClass {
             logger.error(`Error during idempotent batch create/update: ${error?.message}`);
             throw error;
         }
+    }
+
+    /** True when every field the upload sets already matches the stored register, so an update would only re-send stored values. */
+    private static isUnchangedRegister(incoming: Record<string, unknown>, stored: Record<string, unknown> | undefined): boolean {
+        if (!stored) return false;
+        const sameScalar = (a: unknown, b: unknown): boolean => (a ?? null) === (b ?? null) || (a != null && b != null && String(a) === String(b));
+        const sameEpoch = (a: unknown, b: unknown): boolean => a != null && b != null && Number(a) === Number(b);
+        const incomingDetails = (incoming.additionalDetails ?? {}) as Record<string, unknown>;
+        const storedDetails = (stored.additionalDetails ?? {}) as Record<string, unknown>;
+        return sameScalar(incoming.name, stored.name)
+            && sameScalar(incoming.referenceId, stored.referenceId)
+            && sameScalar(incoming.localityCode, stored.localityCode)
+            && sameScalar(incoming.campaignNumber, stored.campaignNumber)
+            && sameEpoch(incoming.startDate, stored.startDate)
+            && sameEpoch(incoming.endDate, stored.endDate)
+            && Object.keys(incomingDetails).every((key) => sameScalar(incomingDetails[key], storedDetails[key]));
     }
 
     /**

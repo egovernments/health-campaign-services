@@ -103,6 +103,8 @@ const groupId = config?.kafka?.CONSUMER_GROUP_ID;
 const consumer = kafka.consumer({
     groupId,
     maxBytesPerPartition: config?.kafka?.KAFKA_CONSUMER_MAX_BYTES_PER_PARTITION,
+    // A member busy in eachMessage cannot rejoin a rebalance until its handler returns; past this it is evicted and the message redelivered.
+    rebalanceTimeout: config?.kafka?.KAFKA_CONSUMER_REBALANCE_TIMEOUT_MS,
 });
 
 // Bounded consumer concurrency. KafkaJS processes up to this many partitions in
@@ -178,7 +180,12 @@ export async function listener() {
         await consumer.run({
             partitionsConsumedConcurrently: MAX_CONCURRENT,
             eachMessage: async (payload: EachMessagePayload) => {
-                await processMessageKJS(payload.topic, payload.message, topicHandlerMap);
+                const stopHeartbeat = keepSessionAlive(payload.heartbeat);
+                try {
+                    await processMessageKJS(payload.topic, payload.message, topicHandlerMap);
+                } finally {
+                    stopHeartbeat();
+                }
             },
         });
 
@@ -196,6 +203,22 @@ export async function listener() {
     }
 }
 
+
+/** KafkaJS heartbeats only between messages, so a handler outliving sessionTimeout loses its partition and the message is redelivered while still running. */
+export function keepSessionAlive(
+    heartbeat: (() => Promise<void>) | undefined,
+    intervalMs: number = config?.kafka?.KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS
+): () => void {
+    if (typeof heartbeat !== "function" || !(intervalMs > 0)) {
+        return () => undefined;
+    }
+    const timer = setInterval(() => {
+        heartbeat().catch((error: unknown) => {
+            logger.warn(`KAFKA :: LISTENER :: heartbeat during message processing failed: ${String(error)}`);
+        });
+    }, intervalMs);
+    return () => clearInterval(timer);
+}
 
 async function processMessageKJS(
     topic: string,
