@@ -95,6 +95,7 @@ on:
           - HCMPRE-2397-oh-campaign-types-test
           - HCMPRE-240
           - HCMPRE-2431-migration-local-setup
+          - HCMPRE-2493-trivy-fixes
           - HCMPRE-2525
           - HCMPRE-2548
           - HCMPRE-2618-HouseholdType
@@ -214,7 +215,6 @@ on:
           - HLM-4879
           - HLM-4894
           - HLM-4894-consumer
-          - HLM-5004-enhance-inventory-flow
       all_services:
         description: "Build ALL services from build-config.yml (ignores the Service pick)"
         required: false
