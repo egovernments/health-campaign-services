@@ -126,8 +126,8 @@ public class ServiceRequestValidator {
 
             if(user == null)
                 errorMap.put("INVALID_REQUEST","User object cannot be null");
-            else if(user.getMobileNumber()==null || user.getName()==null)
-                errorMap.put("INVALID_REQUEST","Name and Mobile Number is mandatory in user object");
+            // else if(user.getMobileNumber()==null || user.getName()==null)
+            //     errorMap.put("INVALID_REQUEST","Name and Mobile Number is mandatory in user object");
         }
     }
 
