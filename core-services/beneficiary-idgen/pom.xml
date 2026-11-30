@@ -17,6 +17,8 @@
     <log4j2.version>2.17.1</log4j2.version>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <java.version>17</java.version>
+    <tomcat.version>10.1.62</tomcat.version>
+    <netty.version>4.1.141.Final</netty.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <lombok.version>1.18.22</lombok.version>
   </properties>
@@ -36,7 +38,7 @@
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
-      <version>42.7.1</version>
+      <version>42.7.15</version>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
