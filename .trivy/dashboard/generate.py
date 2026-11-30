@@ -90,25 +90,53 @@ def load_json(p, default=None):
 # --------------------------------------------------------------------------- #
 # scoring — vulnerability posture, 0..10 (10 = clean)
 # --------------------------------------------------------------------------- #
-def vuln_penalty(t):
-    return (t.get("CRITICAL", 0) * 8 + t.get("HIGH", 0) * 2 + t.get("MEDIUM", 0) * 0.4
-            + t.get("LOW", 0) * 0.1 + t.get("secrets", 0) * 5)
+# Severity weights: a critical dominates (it is the gate-blocker, ~RCE class), a
+# high counts far less, mediums barely, and a hard-coded secret ~ a critical. One
+# critical outweighs ~20 highs, so a section with no criticals always scores well
+# above one with criticals — multiplicative decay used to crush any high-heavy
+# section straight to the floor (0C/8H and 2C/62H both bottomed at 1).
+SEV_WEIGHT = {"CRITICAL": 40.0, "HIGH": 2.0, "MEDIUM": 0.3, "LOW": 0.05, "secrets": 40.0}
+SCORE_K = 25.0            # penalty scale: 10 (clean) -> curve -> asymptotes to 1
+
+# Section weights for the overall score. Code and image are scored independently
+# 0..10, then blended: a clean code section alone lifts the overall to ~CODE_W*10
+# (so "no code issues" already clears ~4), image weighted a little higher as the
+# runtime artifact that actually ships. Both clean => 10. Tunable here.
+CODE_W, IMAGE_W = 0.40, 0.60
+
+
+def section_score(t):
+    """0..10 for one scanned section (10 = clean); None when the section is absent.
+    Weighted severity penalty mapped through 1 + 9/(1 + penalty/K): smooth, so it
+    discriminates across the whole range without collapsing to a floor, and
+    critical-weighted, so e.g. 2C/62H (~2) sits well below 0C/8H (~6)."""
+    if not t:
+        return None
+    total = sum(t.get(k, 0) for k in SEV_WEIGHT)
+    if total == 0:
+        return 10.0
+    penalty = sum(t.get(k, 0) * w for k, w in SEV_WEIGHT.items())
+    return 1.0 + 9.0 / (1.0 + penalty / SCORE_K)
 
 
 def score_of(t):
-    """Severity-weighted score for a single artifact (image or repo)."""
-    if vuln_penalty(t) == 0:
-        return 10
-    K = 12.0  # 0->10, 1 crit->~6, 5 crit->~2, heavy->1
-    return max(1, min(10, round(10 / (1 + vuln_penalty(t) / K))))
+    """Severity-weighted score for a single artifact (image or repo), 1..10."""
+    s = section_score(t)
+    return 10 if s is None else int(round(s))
 
 
 def combined_score(code_t, image_t):
-    """One posture score for the whole service (code + image combined)."""
-    p = vuln_penalty(code_t or {}) + vuln_penalty(image_t or {})
-    if p == 0:
+    """One posture score for the whole service: a weighted blend of the code and
+    image section scores. When only one section was scanned, that section stands
+    alone (the overall is just its score)."""
+    cs, ims = section_score(code_t), section_score(image_t)
+    if cs is None and ims is None:
         return 10
-    return max(1, min(10, round(10 / (1 + p / 12.0))))
+    if cs is None:
+        return int(round(ims))
+    if ims is None:
+        return int(round(cs))
+    return int(round(CODE_W * cs + IMAGE_W * ims))
 
 
 # --------------------------------------------------------------------------- #
@@ -221,9 +249,11 @@ STATUS = {
 def resolve_status(build):
     code, image = build.get("code"), build.get("image")
     if code and code.get("gate") == "fail":
-        return "code-failed"          # pipeline aborted before image build
+        return "code-failed"          # scan block: critical in the source
     if image and image.get("gate") == "fail":
-        return "image-failed"         # image scan aborted the push
+        return "image-failed"         # scan block: critical in the image
+    if build.get("build_failed"):
+        return "build-failed"         # build errored for a non-scan reason
     if code and image:
         return "complete"
     if code and not image:
@@ -303,6 +333,42 @@ def cmd_scan(args):
           f"image={(ims['totals']['CRITICAL'] if ims else '-')}C/{ims['totals']['HIGH'] if ims else '-'}H")
 
 
+def cmd_buildfail(args):
+    """Mark a build as failed for a non-scan reason (Docker build / push error),
+    so the card reads 'build failed' instead of the misleading 'image pending'.
+    The scan gates stay authoritative: a gate block is recorded by `scan` and
+    is never overwritten here."""
+    svc_dir = os.path.join(args.site, args.service)
+    builds_dir = os.path.join(svc_dir, "data", "builds")
+    os.makedirs(builds_dir, exist_ok=True)
+    bpath = os.path.join(builds_dir, args.build_id + ".json")
+
+    build = load_json(bpath) or {
+        "build_id": args.build_id, "service": args.service,
+        "meta": {"service": args.service, "build_id": args.build_id},
+        "code": None, "image": None}
+    build["build_failed"] = True
+    m = build["meta"]
+    m.update({"service": args.service, "build_id": args.build_id,
+              "commit": args.commit or m.get("commit", ""),
+              "branch": args.branch or m.get("branch", ""),
+              "actor": args.actor or m.get("actor", ""),
+              "repo_url": args.repo_url or m.get("repo_url", ""),
+              "run_url": args.run_url or m.get("run_url", ""),
+              "scanned_at": m.get("scanned_at") or now_iso(), "generated_at": now_iso()})
+    build["status"] = resolve_status(build)
+    recompute(build)
+    json.dump(build, open(bpath, "w"), ensure_ascii=False)
+
+    builds = update_manifest(builds_dir, manifest_entry(build))
+    for r in builds:
+        r["latest"] = (r["id"] == builds[0]["id"])
+    ensure_logo(args.site)
+    write_service_page(args.site, args.service, builds[:MAX_BUILDS], args.build_id)
+    write_service_summary(args.site, args.service, build, len(builds))
+    print(f"buildfail {args.service} build={args.build_id} status={build['status']}")
+
+
 def reskin_service_page(site, service):
     """Re-render a service's page from its stored manifest using the CURRENT
     template, so a template change reaches every service on the next build — not
@@ -353,11 +419,21 @@ def main():
     s.add_argument("--gate", default="pass", choices=["pass", "fail"],
                    help="fail = this scan found a blocking critical and aborted the run")
 
+    b = sub.add_parser("buildfail", help="mark a build as failed for a non-scan (build/push) reason")
+    b.add_argument("--service", required=True)
+    b.add_argument("--site", required=True, help="site root (…/security/trivy)")
+    b.add_argument("--build-id", required=True, dest="build_id")
+    b.add_argument("--commit", default="")
+    b.add_argument("--branch", default="")
+    b.add_argument("--actor", default="")
+    b.add_argument("--repo-url", default="", dest="repo_url")
+    b.add_argument("--run-url", default="", dest="run_url")
+
     h = sub.add_parser("home", help="rebuild the landing page from all service summaries")
     h.add_argument("--site", required=True)
 
     args = ap.parse_args()
-    {"scan": cmd_scan, "home": cmd_home}[args.mode](args)
+    {"scan": cmd_scan, "buildfail": cmd_buildfail, "home": cmd_home}[args.mode](args)
 
 
 if __name__ == "__main__":
