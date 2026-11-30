@@ -102,7 +102,7 @@
     <dependency>
       <groupId>org.jsoup</groupId>
       <artifactId>jsoup</artifactId>
-      <version>1.17.1</version>
+      <version>1.24.1</version>
     </dependency>
     <dependency>
       <groupId>org.egov.common</groupId>
