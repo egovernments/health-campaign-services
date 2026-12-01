@@ -153,7 +153,7 @@ config:
     build:
       - work-dir: "core-services/dashboard-analytics"
         image-name: "dashboard-analytics"
-        dockerfile: "build/maven/Dockerfile"
+        dockerfile: "build/maven-java17/Dockerfile"
   - name: "builds/health-campaign-services/core-services/inbox"
     build:
       - work-dir: "core-services/inbox"
@@ -177,7 +177,7 @@ config:
     build:
       - work-dir: "core-services/egov-survey-services"
         image-name: "egov-survey-services"
-        dockerfile: "build/maven/Dockerfile"
+        dockerfile: "build/maven-java17/Dockerfile"
       - work-dir: "core-services/egov-survey-services/src/main/resources/db"
         image-name: "egov-survey-services-db"
   - name: "builds/health-campaign-services/health-services/facility-java-17"

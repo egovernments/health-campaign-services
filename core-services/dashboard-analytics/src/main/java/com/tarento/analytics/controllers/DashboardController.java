@@ -14,6 +14,7 @@ import org.json.JSONArray;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -48,6 +49,9 @@ public class DashboardController {
 	private MetadataService metadataService;
 	@Autowired
 	private AmazonS3ClientService amazonS3ClientService;
+
+	@Value("#{'${upload.allowed.extensions}'.toLowerCase().split(',')}")
+	private List<String> allowedUploadExtensions;
 	@Autowired
 	private ObjectMapper objectMapper;
 
@@ -58,11 +62,18 @@ public class DashboardController {
 	private ClientServiceFactory clientServiceFactory;
 
 	@RequestMapping(value = PathRoutes.DashboardApi.FILE_PATH, method = RequestMethod.POST)
-	public Map<String, String> uploadFile(@RequestPart(value = "file") MultipartFile file)
+	public ResponseEntity<Map<String, String>> uploadFile(@RequestPart(value = "file") MultipartFile file)
 	{
 		Map<String, String> response = new HashMap<>();
+		String extension = StringUtils.substringAfterLast(StringUtils.defaultString(file.getOriginalFilename()), ".").trim().toLowerCase();
+		if (file.isEmpty() || extension.isEmpty() || !allowedUploadExtensions.contains(extension)) {
+			response.put("message", "file type not allowed. Allowed types: " + String.join(", ", allowedUploadExtensions));
+			response.put("url", "");
+			return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+		}
 		try{
-			String imgUrl = this.amazonS3ClientService.uploadFileToS3Bucket(file, true);
+			// Stored private; caller gets a time-limited signed link
+			String imgUrl = this.amazonS3ClientService.uploadFileToS3Bucket(file, false);
 			response.put("message", "file [" + file.getOriginalFilename() + "] uploading request submitted successfully.");
 			response.put("url", imgUrl);
 		}catch (Exception e){
@@ -71,7 +82,7 @@ public class DashboardController {
 			response.put("url", "");
 		}
 
-		return response;
+		return new ResponseEntity<>(response, HttpStatus.OK);
 	}
 
 	@DeleteMapping(value = PathRoutes.DashboardApi.FILE_PATH)
