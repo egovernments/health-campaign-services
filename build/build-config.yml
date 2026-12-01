@@ -323,6 +323,7 @@ config:
     build:
       - work-dir: "analytics/auth-proxy"
         image-name: "auth-proxy"
+        dockerfile: "analytics/auth-proxy/Dockerfile"
   - name: "builds/health-campaign-services/health-services/census-service"
     build:
       - work-dir: "health-services/census-service"
