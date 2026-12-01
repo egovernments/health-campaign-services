@@ -9,7 +9,7 @@ import lombok.Setter;
 import lombok.ToString;
 import org.egov.egovsurveyservices.web.models.enums.Type;
 
-import jakarta.validation.constraints.NotNull;
+import javax.validation.constraints.NotNull;
 import java.util.List;
 
 @Getter
