@@ -23,7 +23,8 @@ ENV NODE_OPTIONS="--max-old-space-size=2048"
 COPY ${WORK_DIR}/package.json ./
 
 # Install dependencies
-RUN yarn install && yarn cache clean
+# npm is not used at runtime and its bundled packages carry open CVEs
+RUN yarn install && yarn cache clean && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 # Optionally, you can add a label with the commit ID
 LABEL commit_id=$COMMIT_ID

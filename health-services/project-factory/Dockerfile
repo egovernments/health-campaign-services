@@ -24,7 +24,8 @@ COPY ${WORK_DIR}/package.json ./
 COPY ${WORK_DIR}/yarn.lock ./
 
 # Install dependencies locked to yarn.lock versions
-RUN yarn install --frozen-lockfile && yarn cache clean
+# npm is not used at runtime and its bundled packages carry open CVEs
+RUN yarn install --frozen-lockfile && yarn cache clean && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 # Optionally, you can add a label with the commit ID
 LABEL commit_id=$COMMIT_ID
