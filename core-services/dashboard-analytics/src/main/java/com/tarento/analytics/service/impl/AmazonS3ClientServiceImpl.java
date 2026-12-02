@@ -1,6 +1,7 @@
 package com.tarento.analytics.service.impl;
 
 import com.amazonaws.AmazonServiceException;
+import com.amazonaws.HttpMethod;
 import com.amazonaws.auth.AWSCredentialsProvider;
 import com.amazonaws.regions.Region;
 import com.amazonaws.services.s3.AmazonS3;
@@ -37,6 +38,9 @@ public class AmazonS3ClientServiceImpl implements AmazonS3ClientService
 
     @Value("${filename.usenumbers}")
     private Boolean useNumbers;
+
+    @Value("${upload.signed.url.expiry.minutes}")
+    private Integer signedUrlExpiryMinutes;
 
 
     @Autowired
@@ -78,9 +82,15 @@ public class AmazonS3ClientServiceImpl implements AmazonS3ClientService
             }
             this.amazonS3.putObject(putObjectRequest);
 
-            imageURL = String.valueOf(amazonS3.getUrl(
-                    amazonS3Config.getAWSS3AudioBucket(), //The S3 Bucket To Upload To
-                    file.getName()));
+            if (enablePublicReadAccess) {
+                imageURL = String.valueOf(amazonS3.getUrl(
+                        amazonS3Config.getAWSS3AudioBucket(), //The S3 Bucket To Upload To
+                        file.getName()));
+            } else {
+                Date expiry = new Date(System.currentTimeMillis() + signedUrlExpiryMinutes * 60_000L);
+                imageURL = String.valueOf(amazonS3.generatePresignedUrl(
+                        amazonS3Config.getAWSS3AudioBucket(), file.getName(), expiry, HttpMethod.GET));
+            }
             //removing the file created in the server
             file.delete();
         } catch (IOException | AmazonServiceException ex) {
