@@ -53,6 +53,8 @@ jobs:
           output: trivy-fs-results.sarif
           severity: CRITICAL,HIGH,MEDIUM
           exit-code: 0
+          # Accepted findings, each with a reason and expiry (see the file).
+          trivyignores: .trivyignore
 
       - name: Upload SARIF artifact
         uses: actions/upload-artifact@4cec3d8aa04e39d1a68397de0c4cd6fb9dce8ec1 # v4.6.1
@@ -149,6 +151,8 @@ jobs:
           output: trivy-image-results.sarif
           severity: CRITICAL,HIGH,MEDIUM
           exit-code: 0
+          # Accepted findings, each with a reason and expiry (see the file).
+          trivyignores: .trivyignore
 
       - name: Upload SARIF artifact
         if: steps.build.outcome == 'success'
