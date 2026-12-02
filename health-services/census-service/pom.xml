@@ -7,6 +7,7 @@
     <version>1.0.2</version>
     <properties>
     <java.version>17</java.version>
+    <tomcat.version>10.1.62</tomcat.version>
     <maven.compiler.source>${java.version}</maven.compiler.source>
     <maven.compiler.target>${java.version}</maven.compiler.target>
 </properties>
@@ -60,7 +61,7 @@
         <dependency>
            <groupId>org.postgresql</groupId>
            <artifactId>postgresql</artifactId>
-           <version>42.7.1</version>
+           <version>42.7.15</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -81,7 +82,7 @@
         <dependency>
             <groupId>net.minidev</groupId>
             <artifactId>json-smart</artifactId>
-            <version>2.5.0</version>
+            <version>2.5.2</version>
         </dependency>
         <!-- Egov dependencies -->
         <dependency>
