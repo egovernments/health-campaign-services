@@ -1,7 +1,7 @@
 package org.egov.id.consumer;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.models.idgen.IDPoolGenerationKafkaRequest;
 import org.egov.common.models.idgen.IdRecord;
 import org.egov.id.config.PropertiesManager;

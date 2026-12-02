@@ -1,8 +1,7 @@
 package org.egov.transformer.http.client;
 
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.tracer.model.CustomException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +28,6 @@ public class ServiceRequestClient {
 
     public <T> T fetchResult(StringBuilder uri, Object request, Class
             <T> clazz) throws Exception {
-        objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
         T response;
         try {
             response = restTemplate.postForObject(uri.toString(), request, clazz);

@@ -50,7 +50,7 @@ public class AddressTypeValidator implements Validator<IndividualBulkRequest, In
                 addressTypeCountMap.merge(address.getType(), 1, Integer::sum);
             }
             addressTypeCountMap.entrySet().stream().filter(e -> e.getValue() > 1)
-                    .forEach(e -> individuals.add(individual));
+                    .forEach(unused1 -> individuals.add(individual));
         }
         return individuals;
     }

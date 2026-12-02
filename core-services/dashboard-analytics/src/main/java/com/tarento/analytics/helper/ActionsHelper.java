@@ -1,6 +1,6 @@
 package com.tarento.analytics.helper;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.tarento.analytics.dto.Data;
 import com.tarento.analytics.dto.Plot;
 import com.tarento.analytics.handler.IResponseHandler;
@@ -19,7 +19,7 @@ public class ActionsHelper {
         double cumulativeValue = 0.0;
         List<Plot> plots = new ArrayList<>();
         // Setting the label of plot as the 0th element in aggregation paths array
-        plotList.add(new Data(headerName, cumulativeValue, chartNode.get(IResponseHandler.VALUE_TYPE).asText()));
+        plotList.add(new Data(headerName, cumulativeValue, chartNode.get(IResponseHandler.VALUE_TYPE).asString()));
         Map<String, Double> numeratorMap= new HashMap<String, Double>();
         Map<String, Double> denominatorMap= new HashMap<String, Double>();
         dataList.get(0).getPlots().forEach(plot -> {
@@ -40,7 +40,7 @@ public class ActionsHelper {
                 }
             }
             cumulativeValue += computedValue;
-            plotList.get(0).getPlots().add(new Plot(pair.getKey(), computedValue, chartNode.get(IResponseHandler.VALUE_TYPE).asText()));
+            plotList.get(0).getPlots().add(new Plot(pair.getKey(), computedValue, chartNode.get(IResponseHandler.VALUE_TYPE).asString()));
         }
         plotList.get(0).setHeaderValue(cumulativeValue);
         return plotList;

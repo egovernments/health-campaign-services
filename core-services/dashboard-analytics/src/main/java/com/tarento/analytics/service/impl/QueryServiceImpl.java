@@ -6,7 +6,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Map.Entry;
 
-import com.fasterxml.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ArrayNode;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.search.aggregations.Aggregation;
 import org.elasticsearch.search.aggregations.bucket.terms.ParsedLongTerms;
@@ -19,9 +19,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.ConfigurationLoader;
 import com.tarento.analytics.constant.Constants;
 import org.egov.tracer.model.CustomException;
@@ -123,9 +124,9 @@ public class QueryServiceImpl implements QueryService {
 		ServiceQuery elasticServiceQuery = new ServiceQuery(); 
 		String visualizationCode = aggregateDto.getVisualizationCode(); 
 		ObjectNode configNode = configurationLoader.get(API_CONFIG_JSON);
-		elasticServiceQuery.setIndexName(configNode.get(visualizationCode).get(INDEX_NAME).asText());
-		elasticServiceQuery.setDocumentType(configNode.get(visualizationCode).get(DOCUMENT_TYPE).asText());
-		elasticServiceQuery.setQueryJson(configNode.get(visualizationCode).get(AGG_QUERY_JSON).asText());
+		elasticServiceQuery.setIndexName(configNode.get(visualizationCode).get(INDEX_NAME).asString());
+		elasticServiceQuery.setDocumentType(configNode.get(visualizationCode).get(DOCUMENT_TYPE).asString());
+		elasticServiceQuery.setQueryJson(configNode.get(visualizationCode).get(AGG_QUERY_JSON).asString());
 		if(elasticServiceQuery.getIndexName().equals("dss-col-v1")) { 
 			primaryOrNot = Boolean.TRUE;
 		} else { 
@@ -192,7 +193,7 @@ public class QueryServiceImpl implements QueryService {
 				Map<String, Object> propertiesMap = (HashMap<String, Object>)itrQuery.getValue();
 				labelMap.put(itrQuery.getKey(), propertiesMap.get(ElasticProperties.Query.LABEL.toLowerCase()).toString());
 			}
-		} catch (Exception e) { 
+  } catch (Exception unused1) {
 			
 		}
 	}
@@ -409,24 +410,24 @@ public class QueryServiceImpl implements QueryService {
 	}
 
 	private Double getFormattedDouble(double val) {
-		return (Math.round(new Double(val).isInfinite() ? 0.0 : new Double(val) * 100.0) / 100.0);
+		return (Math.round(Double.valueOf(val).isInfinite() ? 0.0 : Double.valueOf(val) * 100.0) / 100.0);
 	}
 
 	@Override
 	public ObjectNode getChartConfigurationQuery(AggregateRequestDto request, JsonNode query, String indexName, String interval) {
-		String aggrQuery = query.get(Constants.JsonPaths.AGGREGATION_QUERY).asText();
+		String aggrQuery = query.get(Constants.JsonPaths.AGGREGATION_QUERY).asString();
 		if(interval!=null && !interval.isEmpty())
 			aggrQuery = aggrQuery.replace(Constants.JsonPaths.INTERVAL_VAL, interval);
-		String rqMs = query.get(Constants.JsonPaths.REQUEST_QUERY_MAP).asText();
-		String dateReferenceField = query.get(Constants.JsonPaths.DATE_REF_FIELD).asText(); 
+		String rqMs = query.get(Constants.JsonPaths.REQUEST_QUERY_MAP).asString();
+  String dateReferenceField = query.get(Constants.JsonPaths.DATE_REF_FIELD).asString();
 		JsonNode requestQueryMaps = null;
 		ObjectNode objectNode = null; 
-		ObjectMapper mapper = new ObjectMapper();
+		ObjectMapper mapper = JsonMapper.builder().configureForJackson2().build();
 		Map<String, Object> esFilterMap = new HashMap<>();
 	    try {
-			requestQueryMaps = new ObjectMapper().readTree(rqMs);
+			requestQueryMaps = JsonMapper.builder().configureForJackson2().build().readTree(rqMs);
 			request.setEsFilters(esFilterMap);
-			if(query.get(Constants.JsonPaths.MODULE).asText().equals(Constants.Modules.COMMON) && 
+   if(query.get(Constants.JsonPaths.MODULE).asString().equals(Constants.Modules.COMMON) &&
 					!request.getModuleLevel().equals(Constants.Modules.HOME_REVENUE) &&
 					!request.getModuleLevel().equals(Constants.Modules.HOME_SERVICES)) { 
 				request.getFilters().put(Constants.Filters.MODULE, request.getModuleLevel()); 
@@ -436,7 +437,7 @@ public class QueryServiceImpl implements QueryService {
 				Entry<String, Object> entry = filtersItr.next();
 				if(null != requestQueryMaps.get(entry.getKey()) && !String.valueOf(entry.getValue()).equals(Constants.Filters.FILTER_ALL)) {
 					// Filters in put filters are added as esfilters usign mapping in requestQueryMap
-					String esQueryKey = requestQueryMaps.get(entry.getKey()).asText();
+					String esQueryKey = requestQueryMaps.get(entry.getKey()).asString();
 					request.getEsFilters().put(esQueryKey, entry.getValue());
 				}
 			}
@@ -462,12 +463,12 @@ public class QueryServiceImpl implements QueryService {
 
 	@Override
 	public ObjectNode getChartConfigurationQueryRaw(AggregateRequestDto request, JsonNode query, String indexName, String interval) {
-        String aggrQuery = query.get(Constants.JsonPaths.AGGREGATION_QUERY).asText();
+        String aggrQuery = query.get(Constants.JsonPaths.AGGREGATION_QUERY).asString();
         if (interval != null && !interval.isEmpty())
             aggrQuery = aggrQuery.replace(Constants.JsonPaths.INTERVAL_VAL, interval);
         aggrQuery = substituteQueryParams(aggrQuery, query.get(Constants.JsonPaths.QUERY_PARAMS), request.getFilters(), indexName);
-        String rqMs = query.get(Constants.JsonPaths.REQUEST_QUERY_MAP).asText();
-        String dateReferenceField = query.get(Constants.JsonPaths.DATE_REF_FIELD).asText();
+        String rqMs = query.get(Constants.JsonPaths.REQUEST_QUERY_MAP).asString();
+        String dateReferenceField = query.get(Constants.JsonPaths.DATE_REF_FIELD).asString();
         JsonNode requestQueryMaps = null;
         ObjectMapper mapper = new ObjectMapper();
         Map<String, Object> esFilterMap = new HashMap<>();
@@ -475,7 +476,7 @@ public class QueryServiceImpl implements QueryService {
         try {
             requestQueryMaps = new ObjectMapper().readTree(rqMs);
             request.setEsFilters(esFilterMap);
-            if (query.get(Constants.JsonPaths.MODULE).asText().equals(Constants.Modules.COMMON) &&
+            if (query.get(Constants.JsonPaths.MODULE).asString().equals(Constants.Modules.COMMON) &&
                     !request.getModuleLevel().equals(Constants.Modules.HOME_REVENUE) &&
                     !request.getModuleLevel().equals(Constants.Modules.HOME_SERVICES)) {
                 request.getFilters().put(Constants.Filters.MODULE, request.getModuleLevel());
@@ -485,7 +486,7 @@ public class QueryServiceImpl implements QueryService {
                 Entry<String, Object> entry = filtersItr.next();
                 if (null != requestQueryMaps.get(entry.getKey()) && !String.valueOf(entry.getValue()).equals(Constants.Filters.FILTER_ALL)) {
                     // Filters in put filters are added as esfilters usign mapping in requestQueryMap
-                    String esQueryKey = requestQueryMaps.get(entry.getKey()).asText();
+                    String esQueryKey = requestQueryMaps.get(entry.getKey()).asString();
                     request.getEsFilters().put(esQueryKey, entry.getValue());
                 }
             }
@@ -499,12 +500,12 @@ public class QueryServiceImpl implements QueryService {
 
             // Navigate to bool nodes
             ObjectNode aggrBool = (ObjectNode) aggrNode
-                    .with("query")
-                    .with("bool");
+                    .withObjectProperty("query")
+                    .withObjectProperty("bool");
 
             ObjectNode queryBool = (ObjectNode) querySegmentNode
-                    .with("query")
-                    .with("bool");
+                    .withObjectProperty("query")
+                    .withObjectProperty("bool");
 
             // ----------- HANDLE MUST -----------
             ArrayNode aggrMust = (ArrayNode) aggrBool.withArray("must");
@@ -558,14 +559,14 @@ public class QueryServiceImpl implements QueryService {
      */
     private String substituteQueryParams(String aggrQuery, JsonNode declared, Map<String, Object> filters, String indexName) {
         if (declared != null && declared.isObject()) {
-            Iterator<Entry<String, JsonNode>> declaredItr = declared.fields();
+            Iterator<Entry<String, JsonNode>> declaredItr = declared.properties().iterator();
             while (declaredItr.hasNext()) {
                 Entry<String, JsonNode> declaredParam = declaredItr.next();
                 String token = "${" + declaredParam.getKey() + "}";
                 if (!aggrQuery.contains(token)) continue;
 
                 JsonNode defaultValue = declaredParam.getValue();
-                String value = defaultValue.asText();
+                String value = defaultValue.asString();
                 Object override = filters != null ? filters.get(declaredParam.getKey()) : null;
                 if (override != null) {
                     if (defaultValue.isNumber()) {

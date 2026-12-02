@@ -1,10 +1,11 @@
 package org.egov.inbox.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.jayway.jsonpath.JsonPath;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.tomcat.util.codec.binary.Base64;
+import java.util.Base64;
 import org.egov.common.contract.request.Role;
 import org.egov.common.utils.MultiStateInstanceUtil;
 import org.egov.inbox.config.InboxConfiguration;
@@ -82,7 +83,7 @@ public class ElasticSearchService {
             if(users.size()==0)
                 createInternalMicroserviceUser(requestInfo);
             internalMicroserviceRoleUuid = (String) users.get(0).get("uuid");
-        }catch (Exception e) {
+        }catch (Exception unused1) {
             throw new CustomException("EG_USER_SEARCH_ERROR", "Service returned null while fetching user");
         }
 
@@ -109,7 +110,7 @@ public class ElasticSearchService {
             LinkedHashMap<String, Object> responseMap = (LinkedHashMap<String, Object>) serviceRequestRepository.fetchResult(uri, userCreateRequest);
             List<LinkedHashMap<String, Object>> users = (List<LinkedHashMap<String, Object>>) responseMap.get("user");
             internalMicroserviceRoleUuid = (String) users.get(0).get("uuid");
-        }catch (Exception e) {
+        }catch (Exception unused2) {
             throw new CustomException("EG_USER_CRETE_ERROR", "Service returned throws error while creating user");
         }
     }
@@ -123,7 +124,7 @@ public class ElasticSearchService {
             String jsonPath = MDMS_ELASTIC_SEARCH_PATH.replace("{{indexKey}}",request.getInboxElasticSearchCriteria().getIndexKey());
             List<Map> object  = JsonPath.read(mdmsData, jsonPath);
             query = mapper.convertValue(object.get(0),Map.class);
-        }catch (Exception e) {
+        }catch (Exception unused3) {
             throw new CustomException("MDMS_DATA_EXTRACTION_ERROR", "Error in fetching mdms data. Check whether index key present in mdms file or not");
         }
 
@@ -142,7 +143,7 @@ public class ElasticSearchService {
 
         try {
             ResponseEntity<Object> response = retryTemplate.postForEntity(url, requestEntity);
-            responseNode = new ObjectMapper().convertValue(response.getBody(), JsonNode.class);
+            responseNode = JsonMapper.builder().configureForJackson2().build().convertValue(response.getBody(), JsonNode.class);
             Object total = responseNode.get(ELASTICSEARCH_HIT_KEY).get(ELASTICSEARCH_TOTAL_KEY);
             JsonNode output = responseNode.get(ELASTICSEARCH_HIT_KEY).get(ELASTICSEARCH_HIT_KEY);
             if(output.size()==0){
@@ -158,7 +159,7 @@ public class ElasticSearchService {
                     Map<String,Object> data = new HashMap<>();
                     data.put(ELASTICSEARCH_TIMESTAMP_KEY,objectnode.get(ELASTICSEARCH_SOURCE_KEY).get(ELASTICSEARCH_DATA_KEY).get(ELASTICSEARCH_TIMESTAMP_KEY));
                     data.put(ELASTICSEARCH_DATAVIEW_KEY,objectnode.get(ELASTICSEARCH_SOURCE_KEY).get(ELASTICSEARCH_DATA_KEY).get(ELASTICSEARCH_PALINACCESSREQUEST_KEY).get(ELASTICSEARCH_PALINACCESSREQUESTFIELD_KEY));
-                    data.put(ELASTICSEARCH_USERID_KEY,objectnode.get(ELASTICSEARCH_SOURCE_KEY).get(ELASTICSEARCH_DATA_KEY).get(ELASTICSEARCH_USERID_KEY).textValue());
+                    data.put(ELASTICSEARCH_USERID_KEY,objectnode.get(ELASTICSEARCH_SOURCE_KEY).get(ELASTICSEARCH_DATA_KEY).get(ELASTICSEARCH_USERID_KEY).stringValue());
                     if(!(userIds.contains((String) data.get(ELASTICSEARCH_USERID_KEY))))
                         userIds.add((String) data.get(ELASTICSEARCH_USERID_KEY));
                     result.add(data);
@@ -324,7 +325,7 @@ public class ElasticSearchService {
     // TODO: Need to check if  encodeBase64 method call implementation is correct or not.
     private String getBase64Value(String userName, String password) {
         String authString = String.format("%s:%s", userName, password);
-        byte[] encodedAuthString = Base64.encodeBase64(authString.getBytes(StandardCharsets.US_ASCII),false);
+        byte[] encodedAuthString = Base64.getEncoder().encode(authString.getBytes(StandardCharsets.US_ASCII));
         return String.format(BASIC_AUTH, new String(encodedAuthString));
     }
 
@@ -371,7 +372,7 @@ public class ElasticSearchService {
             /*for(User user: userDetailResponse.getUser())
                 mapping.put(user.getUuid(),user);*/
 
-        } catch (Exception e) {
+        } catch (Exception unused4) {
             throw new CustomException("EG_USER_SEARCH_ERROR", "Service returned null while fetching user");
         }
         requestInfo.setUserInfo(userInfoCopy);
@@ -418,7 +419,7 @@ public class ElasticSearchService {
         Date d = null;
         try {
             d = f.parse(date);
-        } catch (ParseException e) {
+        } catch (ParseException unused5) {
             log.error("Error while parsing the date");
         }
         return  d.getTime();

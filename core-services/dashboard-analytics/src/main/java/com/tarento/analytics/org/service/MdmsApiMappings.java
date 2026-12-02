@@ -1,9 +1,9 @@
 package com.tarento.analytics.org.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.ConfigurationLoader;
 import com.tarento.analytics.constant.Constants;
 import com.tarento.analytics.service.impl.RestService;
@@ -84,7 +84,7 @@ public class MdmsApiMappings {
             return ulbCityNamesMappings;
         }
         for (JsonNode node : objectArrayNode) {
-            ulbCityNamesMappings.put(node.get("tenantCode").asText(), node.get("tenantValue").asText());
+            ulbCityNamesMappings.put(node.get("tenantCode").asString(), node.get("tenantValue").asString());
         }
         return ulbCityNamesMappings;
     }
@@ -110,38 +110,38 @@ public class MdmsApiMappings {
 
                 if (ddrCode == null || ddrName == null) {
                     logger.warn("Skipping tenant {} - missing districtCode/ddrName in MDMS entry",
-                            tenantId != null ? tenantId.asText() : "<no code>");
+                            tenantId != null ? tenantId.asString() : "<no code>");
                     continue;
                 }
 
                 //JsonNode name = tenant.findValue(NAME);
-                //if(!codeValues.containsKey(tenantId.asText())) codeValues.put(tenantId.asText(), name.asText());
-                String cityName = ulbCityNamesMappings.get(tenantId.asText());
+                //if(!codeValues.containsKey(tenantId.asString())) codeValues.put(tenantId.asString(), name.asString());
+                String cityName = ulbCityNamesMappings.get(tenantId.asString());
                 if(cityName!=null){
-                    if(!codeValues.containsKey(tenantId.asText())) codeValues.put(tenantId.asText(), cityName);
+                    if(!codeValues.containsKey(tenantId.asString())) codeValues.put(tenantId.asString(), cityName);
                 }
 
 
 
-                if(!tenantId.asText().equalsIgnoreCase(TESTING_ID)) {
-                    if(!ddrTenantMapping1.containsKey(ddrName.asText())){
+                if(!tenantId.asString().equalsIgnoreCase(TESTING_ID)) {
+                    if(!ddrTenantMapping1.containsKey(ddrName.asString())){
                         List<String> tenantList = new ArrayList<>();
-                        tenantList.add(tenantId.asText());
-                        ddrTenantMapping1.put(ddrName.asText(),tenantList);
+                        tenantList.add(tenantId.asString());
+                        ddrTenantMapping1.put(ddrName.asString(),tenantList);
                         List<String> values = new ArrayList<>();
-                        //values.add(name.asText());
+                        //values.add(name.asString());
                         if(cityName!=null) values.add(cityName);
-                        ddrValueMap.put(ddrName.asText(), values);
+                        ddrValueMap.put(ddrName.asString(), values);
 
                     } else {
-                        ddrTenantMapping1.get(ddrName.asText()).add(tenantId.asText());
-                        //ddrValueMap.get(ddrName.asText()).add(name.asText());
-                        if(cityName!=null) ddrValueMap.get(ddrName.asText()).add(cityName);
+                        ddrTenantMapping1.get(ddrName.asString()).add(tenantId.asString());
+                        //ddrValueMap.get(ddrName.asString()).add(name.asString());
+                        if(cityName!=null) ddrValueMap.get(ddrName.asString()).add(cityName);
 
                     }
 
-                    if (!ddrTenantMapping.containsKey(ddrCode.asText())){
-                        ddrTenantMapping.put(ddrCode.asText(), ddrName.asText());
+                    if (!ddrTenantMapping.containsKey(ddrCode.asString())){
+                        ddrTenantMapping.put(ddrCode.asString(), ddrName.asString());
                     }
                 }
 

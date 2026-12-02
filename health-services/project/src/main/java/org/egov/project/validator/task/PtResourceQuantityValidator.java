@@ -5,9 +5,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.contract.request.RequestInfo;
 import org.egov.common.models.Error;
@@ -185,7 +186,7 @@ public class PtResourceQuantityValidator implements Validator<TaskBulkRequest, T
      */
     private List<TaskQuantity> convertToTaskQuantityList(JsonNode jsonNode) {
         JsonNode taskTypesNode = jsonNode.get(projectConfiguration.getTaskMdmsModule()).withArray(TASK_QUANTITY);
-        return new ObjectMapper().convertValue(taskTypesNode, new TypeReference<List<TaskQuantity>>() {
+        return JsonMapper.builder().configureForJackson2().build().convertValue(taskTypesNode, new TypeReference<List<TaskQuantity>>() {
         });
     }
 

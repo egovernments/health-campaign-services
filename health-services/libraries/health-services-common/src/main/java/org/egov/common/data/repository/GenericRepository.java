@@ -231,7 +231,7 @@ public abstract class GenericRepository<T> {
                                         ,
                                         obj -> obj,
                                         // in case of duplicates pick the latter
-                                        (obj1, obj2) -> obj2));
+                                        (unused1, obj2) -> obj2));
                 String cacheTableName = tableName;
                 String tenantId = CommonUtils.getTenantId(objects);
                 String schemaName = getSchemaName(tenantId, multiStateInstanceUtil);

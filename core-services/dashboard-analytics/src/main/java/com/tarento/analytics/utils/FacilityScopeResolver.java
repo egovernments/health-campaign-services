@@ -12,10 +12,10 @@ import java.util.Set;
 
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.FacilityScope;
 
 /**
@@ -90,7 +90,7 @@ public class FacilityScopeResolver {
 		if (queryRoot == null || scope == null) {
 			return;
 		}
-		ObjectNode aggs = queryRoot.with("aggs");
+		ObjectNode aggs = queryRoot.withObjectProperty("aggs");
 		aggs.set(AGG_EDGES_DISPATCHED, edges(StockSummaryAggregation.FIELD_FACILITY,
 				StockSummaryAggregation.FIELD_TRANSACTING_FACILITY, "DISPATCHED", facilityLimit));
 		aggs.set(AGG_EDGES_RECEIVED, edges(StockSummaryAggregation.FIELD_TRANSACTING_FACILITY,
@@ -99,20 +99,20 @@ public class FacilityScopeResolver {
 
 	private ObjectNode edges(String fromField, String toField, String eventType, int limit) {
 		ObjectNode grouping = MAPPER.createObjectNode();
-		ObjectNode filter = grouping.with("filter");
-		ArrayNode must = (ArrayNode) filter.with("bool").withArray("must");
+		ObjectNode filter = grouping.withObjectProperty("filter");
+		ArrayNode must = (ArrayNode) filter.withObjectProperty("bool").withArray("must");
 
 		ObjectNode entry = MAPPER.createObjectNode();
-		entry.with("term").put(StockSummaryAggregation.FIELD_ENTRY_TYPE, "ISSUED");
+		entry.withObjectProperty("term").put(StockSummaryAggregation.FIELD_ENTRY_TYPE, "ISSUED");
 		must.add(entry);
 		ObjectNode event = MAPPER.createObjectNode();
-		event.with("term").put(StockSummaryAggregation.FIELD_EVENT_TYPE, eventType);
+		event.withObjectProperty("term").put(StockSummaryAggregation.FIELD_EVENT_TYPE, eventType);
 		must.add(event);
 
-		ObjectNode from = grouping.with("aggs").with("source");
-		from.with("terms").put("field", fromField).put("size", limit);
-		ObjectNode to = from.with("aggs").with(AGG_TARGET);
-		to.with("terms").put("field", toField).put("size", limit);
+		ObjectNode from = grouping.withObjectProperty("aggs").withObjectProperty("source");
+		from.withObjectProperty("terms").put("field", fromField).put("size", limit);
+		ObjectNode to = from.withObjectProperty("aggs").withObjectProperty(AGG_TARGET);
+		to.withObjectProperty("terms").put("field", toField).put("size", limit);
 		return grouping;
 	}
 
@@ -176,7 +176,7 @@ public class FacilityScopeResolver {
 		}
 		boolean truncated = grouping.path("source").path(SUM_OTHER_DOC_COUNT).asLong(0L) > 0L;
 		for (JsonNode fromBucket : grouping.path("source").path(BUCKETS)) {
-			String from = fromBucket.path(KEY).asText();
+			String from = fromBucket.path(KEY).asString();
 			if (from.isEmpty()) {
 				continue;
 			}
@@ -185,7 +185,7 @@ public class FacilityScopeResolver {
 			}
 			List<String> targets = new ArrayList<>();
 			for (JsonNode toBucket : fromBucket.path(AGG_TARGET).path(BUCKETS)) {
-				String to = toBucket.path(KEY).asText();
+				String to = toBucket.path(KEY).asString();
 				if (!to.isEmpty()) {
 					targets.add(to);
 					receivers.add(to);

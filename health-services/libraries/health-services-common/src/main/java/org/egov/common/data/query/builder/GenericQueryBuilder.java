@@ -125,7 +125,7 @@ public interface GenericQueryBuilder {
                 try {
                     // Make the field accessible for manipulation FIXME TODO
                     field.setAccessible(true);
-                } catch (Exception exception) {
+                } catch (Exception unused1) {
                     return;
                 }
 
@@ -148,7 +148,7 @@ public interface GenericQueryBuilder {
 
                             if (orGroup != null) {
                                 // Collect into OR group instead of adding directly
-                                orGroupClauses.computeIfAbsent(orGroup.value(), k -> new ArrayList<>()).add(clause);
+                                orGroupClauses.computeIfAbsent(orGroup.value(), unused2 -> new ArrayList<>()).add(clause);
                             } else {
                                 // Add where clause to list as normal
                                 whereClauses.add(clause);
@@ -171,7 +171,7 @@ public interface GenericQueryBuilder {
 
                                 if (orGroup != null) {
                                     // Collect into OR group instead of adding directly
-                                    orGroupClauses.computeIfAbsent(orGroup.value(), k -> new ArrayList<>()).add(clause);
+                                    orGroupClauses.computeIfAbsent(orGroup.value(), unused3 -> new ArrayList<>()).add(clause);
                                 } else {
                                     // Add IN clause to list as normal
                                     whereClauses.add(clause);

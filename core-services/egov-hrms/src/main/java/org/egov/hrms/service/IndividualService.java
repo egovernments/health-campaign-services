@@ -12,12 +12,13 @@ import java.util.TimeZone;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import digit.models.coremodels.AuditDetails;
-import digit.models.coremodels.user.enums.UserType;
+import org.egov.common.contract.models.AuditDetails;
+import org.egov.common.contract.user.enums.UserType;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.egov.common.contract.request.RequestInfo;
 import org.egov.common.models.core.Role;
+import org.egov.common.models.core.Boundary;
 import org.egov.common.models.individual.*;
 import org.egov.hrms.config.PropertiesManager;
 import org.egov.hrms.model.Employee;
@@ -41,12 +42,12 @@ public class IndividualService implements UserService {
 
     private final RestCallRepository restCallRepository;
 
-    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final tools.jackson.databind.ObjectMapper objectMapper;
 
     @Autowired
     public IndividualService(PropertiesManager propertiesManager,
                              RestCallRepository restCallRepository,
-                             com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
+                             tools.jackson.databind.ObjectMapper objectMapper) {
         this.propertiesManager = propertiesManager;
         this.restCallRepository = restCallRepository;
         this.objectMapper = objectMapper;
@@ -362,8 +363,8 @@ public class IndividualService implements UserService {
                 Object raw = restCallRepository.fetchResult(uri, body);
                 if (raw instanceof java.util.Map) {
                     Object users = ((java.util.Map<String, Object>) raw).get("user");
-                    if (users instanceof java.util.List) {
-                        for (Object o : (java.util.List<?>) users) {
+                    if (users instanceof java.util.List<?> list) {
+                        for (Object o : list) {
                             if (!(o instanceof java.util.Map)) continue;
                             java.util.Map<String, Object> u = (java.util.Map<String, Object>) o;
                             String uname = (String) u.get("userName");

@@ -1,6 +1,6 @@
 package com.tarento.analytics.helper;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.Data;
 import com.tarento.analytics.dto.Plot;
@@ -43,10 +43,10 @@ public class SumComputedField implements IComputedField<List<Data>>{
             }
         }
         double cumulativeValue = sumMap.values().stream().reduce(0.0, Double::sum);
-        Data summedUpData = new Data(newField, cumulativeValue, chartNode.get(IResponseHandler.VALUE_TYPE).asText());
+        Data summedUpData = new Data(newField, cumulativeValue, chartNode.get(IResponseHandler.VALUE_TYPE).asString());
         List<Plot> plots = new ArrayList<>();
         for(String k : keys) {
-            plots.add(new Plot(k, sumMap.getOrDefault(k , 0.0), chartNode.get(IResponseHandler.VALUE_TYPE).asText()));
+            plots.add(new Plot(k, sumMap.getOrDefault(k , 0.0), chartNode.get(IResponseHandler.VALUE_TYPE).asString()));
         }
         summedUpData.setPlots(plots);
         newDataList.add(summedUpData);

@@ -1,8 +1,8 @@
 package com.tarento.analytics.org.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 import com.tarento.analytics.constant.Constants;
 import com.tarento.analytics.service.impl.RestService;
 import org.slf4j.Logger;
@@ -54,8 +54,8 @@ public class MdmsService {
                 JsonNode ddrCode = tenant.findValue(Constants.MDMSKeys.DISTRICT_CODE);
                 JsonNode ddrName = tenant.findValue(Constants.MDMSKeys.DDR_NAME);
 
-                if (!ddrTenantMapping.containsKey(ddrCode.asText())){
-                    ddrTenantMapping.put(ddrCode.asText(), ddrName.asText());
+                if (!ddrTenantMapping.containsKey(ddrCode.asString())){
+                    ddrTenantMapping.put(ddrCode.asString(), ddrName.asString());
                 }
             }
         } catch (Exception e){

@@ -1,9 +1,12 @@
 package org.egov.processor.config;
 
-import org.egov.tracer.config.TracerConfiguration;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
 import org.springframework.stereotype.Component;
+import org.springframework.context.annotation.Bean;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
+import tools.jackson.databind.SerializationFeature;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -15,12 +18,17 @@ import java.util.List;
 
 @Component
 @Data
-@Import({ TracerConfiguration.class })
+@Import({ Boot4TracerConfiguration.class })
 @NoArgsConstructor
 @AllArgsConstructor
 @Setter
 @Getter
 public class Configuration {
+
+    @Bean
+    public JsonMapperBuilderCustomizer emptyBeanSerializationCustomizer() {
+        return builder -> builder.disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
+    }
 
 	// MDMS
 	@Value("${egov.mdms.host}")

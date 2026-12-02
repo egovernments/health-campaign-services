@@ -2,7 +2,7 @@ package com.tarento.analytics.org.service;
 
 import static com.tarento.analytics.handler.IResponseHandler.IS_CAPPED_TILL_TODAY;
 import com.tarento.analytics.constant.Constants.Interval;
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -22,12 +22,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Component;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.ConfigurationLoader;
 import com.tarento.analytics.constant.Constants;
 import com.tarento.analytics.enums.ChartType;
@@ -47,8 +48,8 @@ public class TarentoServiceImpl implements ClientService {
 
 	public static final Logger logger = LoggerFactory.getLogger(TarentoServiceImpl.class);
 
-	ObjectMapper mapper = new ObjectMapper();
-	private static final ObjectMapper QUERY_MAPPER = new ObjectMapper().setSerializationInclusion(JsonInclude.Include.NON_NULL);
+	ObjectMapper mapper = JsonMapper.builder().configureForJackson2().build();
+	private static final ObjectMapper QUERY_MAPPER = JsonMapper.builder().configureForJackson2().changeDefaultPropertyInclusion(incl -> incl.withValueInclusion(JsonInclude.Include.NON_NULL)).build();
 	char insightPrefix = 'i';
 
 
@@ -96,11 +97,11 @@ public class TarentoServiceImpl implements ClientService {
 		if(chartNode.get(Constants.JsonPaths.INSIGHT) != null) {
 			insightsConfig = mapper.treeToValue(chartNode.get(Constants.JsonPaths.INSIGHT), InsightsConfiguration.class);
 		}
-		ChartType chartType = ChartType.fromValue(chartNode.get(Constants.JsonPaths.CHART_TYPE).asText());
+		ChartType chartType = ChartType.fromValue(chartNode.get(Constants.JsonPaths.CHART_TYPE).asString());
 
 		boolean isDefaultPresent = chartType.equals(ChartType.LINE) && chartNode.get(Constants.JsonPaths.INTERVAL)!=null;
 		boolean isRequestContainsInterval = null == request.getRequestDate() ? false : (request.getRequestDate().getInterval()!=null && !request.getRequestDate().getInterval().isEmpty()) ;
-		String interval = isRequestContainsInterval? request.getRequestDate().getInterval(): (isDefaultPresent ? chartNode.get(Constants.JsonPaths.INTERVAL).asText():"");
+		String interval = isRequestContainsInterval? request.getRequestDate().getInterval(): (isDefaultPresent ? chartNode.get(Constants.JsonPaths.INTERVAL).asString():"");
 		if(isFilterForCurrentDayEnabled(chartNode)){
 			setDateRangeFilterForCurrentDay(request);
 		}
@@ -126,7 +127,7 @@ public class TarentoServiceImpl implements ClientService {
 
 		IResponseHandler responseHandler = responseHandlerFactory.getInstance(chartType);
 		AggregateDto aggregateDto = new AggregateDto();
-		if(aggrObjectNode.fields().hasNext()){
+		if(aggrObjectNode.properties().iterator().hasNext()){
 			aggregateDto = responseHandler.translate(request, aggrObjectNode);
 		}
 
@@ -143,7 +144,7 @@ public class TarentoServiceImpl implements ClientService {
 
 				request.setChartNode(chartNode);
 				responseHandler = responseHandlerFactory.getInstance(chartType);
-				if(insightAggrObjectNode.fields().hasNext()){
+				if(insightAggrObjectNode.properties().iterator().hasNext()){
 					responseHandler.translate(request, insightAggrObjectNode);
 				}
 				InsightsHandler insightsHandler = insightsHandlerFactory.getInstance(chartType);
@@ -174,24 +175,24 @@ public class TarentoServiceImpl implements ClientService {
 
 		ArrayNode queries = (ArrayNode) chartNode.get(Constants.JsonPaths.QUERIES);
 		int randIndexCount = 1;
-		boolean isRawResponse = "rawResponse".equalsIgnoreCase(chartNode.get(Constants.JsonPaths.CHART_TYPE).asText());
+		boolean isRawResponse = "rawResponse".equalsIgnoreCase(chartNode.get(Constants.JsonPaths.CHART_TYPE).asString());
 		for(JsonNode query : queries) {
-			String module = query.get(Constants.JsonPaths.MODULE).asText();
-			String aggregationFilterPath = query.has("aggregationFilterPath") ? query.get("aggregationFilterPath").asText() : null;
+			String module = query.get(Constants.JsonPaths.MODULE).asString();
+			String aggregationFilterPath = query.has("aggregationFilterPath") ? query.get("aggregationFilterPath").asString() : null;
 			if(request.getModuleLevel().equals(Constants.Modules.HOME_REVENUE) ||
 					request.getModuleLevel().equals(Constants.Modules.HOME_SERVICES) ||
 					module.equals(Constants.Modules.COMMON) ||
 					request.getModuleLevel().equals(module)) {
 
-				String indexName = query.get(Constants.JsonPaths.INDEX_NAME).asText();
+				String indexName = query.get(Constants.JsonPaths.INDEX_NAME).asString();
 				// Use an explicit dataset key when provided so multiple datasets can come from the same index.
 				String datasetKey = query.hasNonNull("key")
-						? query.get("key").asText()
+						? query.get("key").asString()
 						: (query.hasNonNull(Constants.JsonPaths.TRANSFORM_KEY)
-							? query.get(Constants.JsonPaths.TRANSFORM_KEY).asText()
+							? query.get(Constants.JsonPaths.TRANSFORM_KEY).asString()
 							: indexName);
 				String transformData = query.hasNonNull(Constants.JsonPaths.TRANSFORM_DATA)
-						? query.get(Constants.JsonPaths.TRANSFORM_DATA).asText()
+						? query.get(Constants.JsonPaths.TRANSFORM_DATA).asString()
 						: "";
 				// rawDocuments queries carry full ES body (size/_source/query) in aggrQuery,
 				// so use the "raw" builder to preserve that and just merge filters.
@@ -207,7 +208,7 @@ public class TarentoServiceImpl implements ClientService {
 						randIndexCount += 1;
 					}
 					nodes.set(responseKey, isRawResponse ? aggrNode : aggrNode.get(Constants.JsonPaths.AGGREGATIONS));
-				} catch (JsonProcessingException e) {
+				} catch (JacksonException e) {
 					logger.error("Failed to serialize ES query: {}", e.getMessage(), e);
 					throw new RuntimeException(e);
 				} catch (Exception e) {

@@ -1,8 +1,9 @@
 package com.tarento.analytics.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonCreator;
+import tools.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.utils.ResponseRecorder;
 
 import java.util.List;
@@ -62,6 +63,8 @@ public class AggregateRequestDto {
 	private int hashKey;
 	
 	public AggregateRequestDto() {} 
+	// Built in code from a V3 request; JSON must keep using the no-arg constructor and setters
+	@JsonCreator(mode = JsonCreator.Mode.DISABLED)
 	public AggregateRequestDto(AggregateRequestDtoV3 requestDtoV3, String visualizationType, String visualizationCode) { 
 		this.visualizationCode = visualizationCode; 
 		this.visualizationType = visualizationType; 

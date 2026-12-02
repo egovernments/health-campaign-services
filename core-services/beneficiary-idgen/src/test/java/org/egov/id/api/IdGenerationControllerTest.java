@@ -1,6 +1,7 @@
 package org.egov.id.api;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
 
@@ -14,9 +15,9 @@ import org.egov.id.service.IdGenerationService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -31,19 +32,19 @@ class IdGenerationControllerTest {
     @Autowired
     private IdGenerationController idGenerationController;
 
-    @MockBean
+    @MockitoBean
     private IdGenerationService idGenerationService;
 
-    @MockBean
+    @MockitoBean
     private IdDispatchService idDispatchService;  
 
-    @MockBean
+    @MockitoBean
     private HttpServletRequest servletRequest;
 
-    @MockBean
+    @MockitoBean
     PropertiesManager propertiesManager;
 
-    @MockBean
+    @MockitoBean
     IdGenProducer producer;
 
     @Test
@@ -52,7 +53,7 @@ class IdGenerationControllerTest {
         idGenerationRequest.setIdRequests(new ArrayList<>());
         idGenerationRequest.setRequestInfo(new RequestInfo());
 
-        String content = (new ObjectMapper()).writeValueAsString(idGenerationRequest);
+        String content = (new JsonMapper()).writeValueAsString(idGenerationRequest);
         MockHttpServletRequestBuilder requestBuilder = MockMvcRequestBuilders.post("/_generate")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(content);
@@ -70,7 +71,7 @@ class IdGenerationControllerTest {
         idPoolGenerationRequest.setRequestInfo(new RequestInfo());
         idPoolGenerationRequest.setBatchRequestList(new ArrayList<>());
 
-        String content = (new ObjectMapper()).writeValueAsString(idPoolGenerationRequest);
+        String content = (new JsonMapper()).writeValueAsString(idPoolGenerationRequest);
         MockHttpServletRequestBuilder requestBuilder = MockMvcRequestBuilders.post("/id_pool/_generate")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(content);
@@ -88,7 +89,7 @@ class IdGenerationControllerTest {
         idDispatchRequest.setRequestInfo(new RequestInfo());
         idDispatchRequest.setClientInfo(new ClientInfo());
 
-        String content = (new ObjectMapper()).writeValueAsString(idDispatchRequest);
+        String content = (new JsonMapper()).writeValueAsString(idDispatchRequest);
         MockHttpServletRequestBuilder requestBuilder = MockMvcRequestBuilders.post("/id_pool/_dispatch")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(content);
@@ -106,7 +107,7 @@ class IdGenerationControllerTest {
         idPoolSearchRequest.setRequestInfo(new RequestInfo());
         idPoolSearchRequest.setIdPoolSearch(new IdPoolSearch());
 
-        String content = (new ObjectMapper()).writeValueAsString(idPoolSearchRequest);
+        String content = (new JsonMapper()).writeValueAsString(idPoolSearchRequest);
         MockHttpServletRequestBuilder requestBuilder = MockMvcRequestBuilders.post("/id_pool/_search")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(content);
@@ -125,7 +126,7 @@ class IdGenerationControllerTest {
         idRecordBulkRequest.setRequestInfo(new RequestInfo());
         idRecordBulkRequest.setIdRecords(new ArrayList<>());
 
-        String content = (new ObjectMapper()).writeValueAsString(idRecordBulkRequest);
+        String content = (new JsonMapper()).writeValueAsString(idRecordBulkRequest);
         MockHttpServletRequestBuilder requestBuilder = MockMvcRequestBuilders.post("/id_pool/_update")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(content);

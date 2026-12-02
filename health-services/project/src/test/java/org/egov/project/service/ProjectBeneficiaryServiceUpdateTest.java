@@ -1,7 +1,8 @@
 package org.egov.project.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.egov.common.exception.InvalidTenantIdException;
 import org.egov.mdms.model.MdmsCriteriaReq;
 import org.apache.commons.io.IOUtils;
@@ -170,7 +171,7 @@ class ProjectBeneficiaryServiceUpdateTest {
         InputStream inputStream = getClass().getResourceAsStream(responseFileName);
         String responseString = IOUtils.toString(inputStream, StandardCharsets.UTF_8);
 
-        ObjectMapper map = new ObjectMapper();
+        ObjectMapper map = JsonMapper.builder().configureForJackson2().build();
         JsonNode node = map.readTree(responseString);
 
         when(mdmsService.fetchConfig(any(MdmsCriteriaReq.class), eq(JsonNode.class)))

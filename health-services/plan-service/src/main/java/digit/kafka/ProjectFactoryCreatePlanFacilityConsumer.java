@@ -1,6 +1,6 @@
 package digit.kafka;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import digit.repository.PlanFacilityRepository;
 import digit.service.enrichment.PlanFacilityEnricher;
 import digit.util.CommonUtil;

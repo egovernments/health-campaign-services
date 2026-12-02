@@ -1,6 +1,6 @@
 package digit.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import digit.config.Configuration;
 import digit.web.models.PlanFacilityRequest;
 import digit.web.models.facility.FacilityResponse;
@@ -44,7 +44,7 @@ public class FacilityUtil {
         int offset = configs.getDefaultOffset();
 
         // Use UriComponentsBuilder to construct the URI with query parameters
-        String uri = UriComponentsBuilder.fromHttpUrl(baseUri)
+        String uri = UriComponentsBuilder.fromUriString(baseUri)
                 .queryParam(URI_TENANT_ID_PARAM, tenantId)
                 .queryParam(PAGINATION_LIMIT_PARAM, limit)
                 .queryParam(PAGINATION_OFFSET_PARAM, offset)

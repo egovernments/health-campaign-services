@@ -257,7 +257,7 @@ class IndividualRepositoryTest {
         ResultSet rs = mock(ResultSet.class);
         when(rs.next()).thenReturn(true, true, true, false);
         when(rs.getString("individualId")).thenReturn("i1", "i1", "i2");
-        RowMapper<String> rowMapper = (r, rowNum) -> "row" + rowNum;
+        RowMapper<String> rowMapper = (unused1, rowNum) -> "row" + rowNum;
 
         when(namedParameterJdbcTemplate.query(anyString(), anyMap(), any(ResultSetExtractor.class)))
                 .thenAnswer(inv -> ((ResultSetExtractor<?>) inv.getArgument(2)).extractData(rs));

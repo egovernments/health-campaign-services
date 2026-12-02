@@ -1,11 +1,9 @@
 package org.egov.healthnotification.config;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.egov.common.utils.MultiStateInstanceUtil;
-import org.egov.tracer.config.TracerConfiguration;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
@@ -17,12 +15,12 @@ import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.jedis.JedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 
 import jakarta.annotation.PostConstruct;
 import java.util.TimeZone;
 
-@Import({TracerConfiguration.class, MultiStateInstanceUtil.class})
+@Import({Boot4TracerConfiguration.class, MultiStateInstanceUtil.class})
 @Configuration
 @ComponentScan(basePackages = {"org.egov.healthnotification", "org.egov.common"},
         excludeFilters = @ComponentScan.Filter(type = FilterType.REGEX, pattern = {".*\\.Producer.*"}))
@@ -40,20 +38,18 @@ public class MainConfiguration {
     }
 
     @Bean
-    public ObjectMapper objectMapper() {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                .setTimeZone(TimeZone.getTimeZone(timeZone));
-        objectMapper.registerModule(new JavaTimeModule());
-        return objectMapper;
+    public JsonMapper objectMapper() {
+        return JsonMapper.builder()
+                .configureForJackson2()
+                .disable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .disable(tools.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS)
+                .defaultTimeZone(TimeZone.getTimeZone(timeZone))
+                .build();
     }
 
     @Bean
-    @Autowired
-    public MappingJackson2HttpMessageConverter jacksonConverter(ObjectMapper objectMapper) {
-        MappingJackson2HttpMessageConverter converter = new MappingJackson2HttpMessageConverter();
-        converter.setObjectMapper(objectMapper);
-        return converter;
+    public JacksonJsonHttpMessageConverter jacksonConverter(JsonMapper objectMapper) {
+        return new JacksonJsonHttpMessageConverter(objectMapper);
     }
 
     /**

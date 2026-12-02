@@ -8,9 +8,10 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import org.egov.healthnotification.Constants;
 import org.egov.healthnotification.config.HealthNotificationProperties;
@@ -40,7 +41,7 @@ class HFReferralNotificationAdapterTest {
     @Mock
     private HealthNotificationProperties properties;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     private ObjectNode buildHFReferralRecord() {
         ObjectNode record = objectMapper.createObjectNode();

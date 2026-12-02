@@ -1,6 +1,6 @@
 package org.egov.project.web.controllers;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.contract.response.ResponseInfo;
 import org.egov.common.helper.RequestInfoTestBuilder;
 import org.egov.common.models.project.ProjectFacility;
@@ -26,10 +26,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -58,6 +58,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
 * API tests for ProjectApiController
 */
+@org.springframework.boot.cache.test.autoconfigure.AutoConfigureCache
 @WebMvcTest(ProjectApiController.class)
 @Import(TestConfiguration.class)
 class ProjectFacilityApiControllerTest {
@@ -68,25 +69,25 @@ class ProjectFacilityApiControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @MockBean
+    @MockitoBean
     private ProjectStaffService projectStaffService;
 
-    @MockBean
+    @MockitoBean
     private ProjectFacilityService projectFacilityService;
 
-    @MockBean
+    @MockitoBean
     private ProjectTaskService projectTaskService;
 
-    @MockBean
+    @MockitoBean
     private ProjectBeneficiaryService projectBeneficiaryService;
 
-    @MockBean
+    @MockitoBean
     private Producer producer;
 
-    @MockBean
+    @MockitoBean
     private ProjectConfiguration projectConfiguration;
 
-    @MockBean
+    @MockitoBean
     private ProjectService projectService;
 
     @BeforeEach

@@ -1,6 +1,6 @@
 package org.egov.healthnotification.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import digit.models.coremodels.mdms.MasterDetail;
 import digit.models.coremodels.mdms.MdmsCriteria;
 import digit.models.coremodels.mdms.MdmsCriteriaReq;
@@ -95,7 +95,7 @@ public class MdmsService {
             int cachedCount = 0;
             for (MdmsV2Data config : allConfigs) {
                 if (config.getData() != null && config.getData().has("campaignType")) {
-                    String campaignType = config.getData().get("campaignType").asText();
+                    String campaignType = config.getData().get("campaignType").asString();
                     String cacheKey = buildCacheKey(tenantId, campaignType);
                     mdmsNotificationConfigCache.put(cacheKey, config);
                     cachedCount++;

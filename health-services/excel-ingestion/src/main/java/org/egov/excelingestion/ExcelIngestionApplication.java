@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.cache.CacheManager;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.cache.caffeine.CaffeineCacheManager;
-import org.egov.tracer.config.TracerConfiguration;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -16,8 +16,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import java.util.concurrent.TimeUnit;
 
 @SpringBootApplication
-@ComponentScan(basePackages = {"org.egov"})
-@Import({TracerConfiguration.class})
+@ComponentScan(basePackages = {"org.egov"}, excludeFilters = {
+        @ComponentScan.Filter(type = org.springframework.context.annotation.FilterType.REGEX, pattern = {"org\\.egov\\.tracer\\.config\\.TracerConfiguration", "org\\.egov\\.MdmsClientApplication"})})
+@Import({Boot4TracerConfiguration.class})
 @EnableCaching
 @EnableAsync
 @EnableScheduling

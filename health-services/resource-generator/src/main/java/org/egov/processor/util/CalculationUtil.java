@@ -1,7 +1,7 @@
 package org.egov.processor.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.egov.processor.config.ServiceConstants;
 import org.egov.processor.web.models.Assumption;
 import org.egov.processor.web.models.Operation;

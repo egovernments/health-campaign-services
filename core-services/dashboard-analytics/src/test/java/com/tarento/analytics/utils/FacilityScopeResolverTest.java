@@ -12,9 +12,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.FacilityScope;
 
 /**
@@ -152,12 +152,12 @@ class FacilityScopeResolverTest {
 		JsonNode dispatched = query.get("aggs").get(FacilityScopeResolver.AGG_EDGES_DISPATCHED);
 		assertEquals(250, dispatched.get("aggs").get("source").get("terms").get("size").asInt());
 		assertEquals(StockSummaryAggregation.FIELD_FACILITY,
-				dispatched.get("aggs").get("source").get("terms").get("field").asText());
+				dispatched.get("aggs").get("source").get("terms").get("field").asString());
 		assertEquals(StockSummaryAggregation.FIELD_TRANSACTING_FACILITY,
-				dispatched.get("aggs").get("source").get("aggs").get("target").get("terms").get("field").asText());
+				dispatched.get("aggs").get("source").get("aggs").get("target").get("terms").get("field").asString());
 		// Only issued transactions define a link, matching the dashboard.
 		assertEquals("ISSUED", dispatched.get("filter").get("bool").get("must").get(0)
-				.get("term").get(StockSummaryAggregation.FIELD_ENTRY_TYPE).asText());
+				.get("term").get(StockSummaryAggregation.FIELD_ENTRY_TYPE).asString());
 	}
 
 	@Test

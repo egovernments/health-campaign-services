@@ -1,6 +1,6 @@
 package org.egov.inbox.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import org.egov.common.contract.request.RequestInfo;
 import org.egov.common.utils.MultiStateInstanceUtil;
@@ -55,7 +55,7 @@ public class MDMSUtil {
             response = restTemplate.postForObject(uri.toString(), mdmsCriteriaReq, Map.class);
             String jsonpath = MDMS_RESPONSE_JSONPATH.replace(MODULE_PLACEHOLDER, moduleName);
             configs = JsonPath.read(response, jsonpath);
-        }catch(Exception e) {
+        }catch(Exception unused1) {
             throw new CustomException("CONFIG_ERROR","Error in fetching inbox query configuration from MDMS for: " + moduleName);
         }
 

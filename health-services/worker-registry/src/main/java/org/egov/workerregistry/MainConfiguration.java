@@ -1,9 +1,8 @@
 package org.egov.workerregistry;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import org.egov.tracer.config.TracerConfiguration;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
@@ -15,12 +14,12 @@ import org.springframework.data.redis.connection.jedis.JedisConnectionFactory;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 
 import jakarta.annotation.PostConstruct;
 import java.util.TimeZone;
 
-@Import({TracerConfiguration.class})
+@Import({Boot4TracerConfiguration.class})
 @Configuration
 @ComponentScan(basePackages = {"org.egov.workerregistry", "org.egov.encryption", "org.egov.common"},
         excludeFilters = @ComponentScan.Filter(type = FilterType.REGEX, pattern = {".*\\.Producer.*"}))
@@ -37,20 +36,19 @@ public class MainConfiguration {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
     }
 
+    // Keep the encryption client's Jackson 2 bean named objectMapper.
     @Bean
-    public ObjectMapper objectMapper() {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                .setTimeZone(TimeZone.getTimeZone("UTC"));
-        objectMapper.registerModule(new JavaTimeModule());
-        return objectMapper;
+    public JsonMapper applicationJsonMapper() {
+        return JsonMapper.builder().configureForJackson2()
+                .disable(tools.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS)
+                .disable(tools.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .defaultTimeZone(TimeZone.getTimeZone("UTC"))
+                .build();
     }
 
     @Bean
-    public MappingJackson2HttpMessageConverter jacksonConverter(ObjectMapper objectMapper) {
-        MappingJackson2HttpMessageConverter converter = new MappingJackson2HttpMessageConverter();
-        converter.setObjectMapper(objectMapper);
-        return converter;
+    public JacksonJsonHttpMessageConverter jacksonConverter(JsonMapper objectMapper) {
+        return new JacksonJsonHttpMessageConverter(objectMapper);
     }
 
     @Bean
@@ -64,7 +62,12 @@ public class MainConfiguration {
         RedisTemplate<String, Object> redisTemplate = new RedisTemplate<>();
         redisTemplate.setConnectionFactory(redisConnectionFactory);
 
-        Jackson2JsonRedisSerializer<Object> serializer = new Jackson2JsonRedisSerializer<>(objectMapper, Object.class);
+        com.fasterxml.jackson.databind.ObjectMapper redisObjectMapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .disable(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS)
+                .disable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .setTimeZone(TimeZone.getTimeZone("UTC"));
+        redisObjectMapper.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        Jackson2JsonRedisSerializer<Object> serializer = new Jackson2JsonRedisSerializer<>(redisObjectMapper, Object.class);
 
         redisTemplate.setKeySerializer(new StringRedisSerializer());
         redisTemplate.setValueSerializer(serializer);

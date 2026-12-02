@@ -1,8 +1,9 @@
 package org.egov.project.validator.beneficiary;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.egov.common.exception.InvalidTenantIdException;
 import org.egov.common.models.project.*;
 import org.egov.mdms.model.MasterDetail;
@@ -319,7 +320,7 @@ public class BeneficiaryValidator implements Validator<BeneficiaryBulkRequest, P
 
     private List<ProjectType> convertToProjectTypeList(JsonNode jsonNode) {
         JsonNode projectTypesNode = jsonNode.get(projectConfiguration.getMdmsModule()).withArray(PROJECT_TYPES);
-        return new ObjectMapper().convertValue(projectTypesNode, new TypeReference<List<ProjectType>>() {
+        return JsonMapper.builder().configureForJackson2().build().convertValue(projectTypesNode, new TypeReference<List<ProjectType>>() {
         });
     }
 

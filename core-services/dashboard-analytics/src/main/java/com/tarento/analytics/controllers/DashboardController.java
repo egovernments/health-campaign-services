@@ -6,13 +6,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.tarento.analytics.org.service.ClientServiceFactory;
 import com.tarento.analytics.service.AmazonS3ClientService;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,7 +23,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.request.ServletWebRequest;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.tarento.analytics.ConfigurationLoader;
@@ -110,7 +110,7 @@ public class DashboardController {
 	}
 
 	@GetMapping(value = PathRoutes.DashboardApi.TEST_PATH, produces = MediaType.APPLICATION_JSON_VALUE)
-	public String getTest() throws JsonProcessingException {
+	public String getTest() {
 		return ResponseGenerator.successResponse("success");
 
 	}
@@ -122,11 +122,11 @@ public class DashboardController {
 			@RequestHeader(value = "x-user-info", required = false) String xUserInfo)
 			throws AINException, IOException {
 		UserDto user = new UserDto();
-		user.setId(new Long("10007"));
+		user.setId(Long.valueOf("10007"));
 		user.setOrgId("1");
 		user.setCountryCode("");
 		RoleDto role = new RoleDto();
-		role.setId(new Long("6"));
+		role.setId(Long.valueOf("6"));
 		role.setName("HR User");
 		List<RoleDto> roles = new ArrayList<>();
 		roles.add(role);

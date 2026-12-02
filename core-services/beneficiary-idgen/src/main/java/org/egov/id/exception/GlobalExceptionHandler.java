@@ -57,37 +57,37 @@ public class GlobalExceptionHandler {
 	 */
 	@ExceptionHandler(value = { Exception.class })
 	public ErrorRes unknownException(Exception ex, WebRequest req) {
-		if (ex instanceof InvalidIDFormatException) {
-			Error error = new Error(HttpStatus.BAD_REQUEST.toString(), ((InvalidIDFormatException) ex).getCustomMsg(),
+		if (ex instanceof InvalidIDFormatException exception2) {
+			Error error = new Error(HttpStatus.BAD_REQUEST.toString(), exception2.getCustomMsg(),
 					null, new HashMap<String, String>());
 			ResponseInfo responseInfo = new ResponseInfo();
-			responseInfo.setApiId(((InvalidIDFormatException) ex).getRequestInfo().getApiId());
-			responseInfo.setVer(((InvalidIDFormatException) ex).getRequestInfo().getVer());
-			responseInfo.setMsgId(((InvalidIDFormatException) ex).getRequestInfo().getMsgId());
+			responseInfo.setApiId(exception2.getRequestInfo().getApiId());
+			responseInfo.setVer(exception2.getRequestInfo().getVer());
+			responseInfo.setMsgId(exception2.getRequestInfo().getMsgId());
 			responseInfo.setTs(new Date().getTime());
 			responseInfo.setStatus(ResponseStatusEnum.FAILED.name());
 			List<Error> errorList = new ArrayList<Error>();
 			errorList.add(error);
 			return new ErrorRes(responseInfo, errorList);
-		} else if (ex instanceof IDSeqOverflowException) {
-			Error error = new Error(HttpStatus.BAD_REQUEST.toString(), ((IDSeqOverflowException) ex).getCustomMsg(),
+		} else if (ex instanceof IDSeqOverflowException exception1) {
+			Error error = new Error(HttpStatus.BAD_REQUEST.toString(), exception1.getCustomMsg(),
 					null, new HashMap<String, String>());
 			ResponseInfo responseInfo = new ResponseInfo();
-			responseInfo.setApiId(((IDSeqOverflowException) ex).getRequestInfo().getApiId());
-			responseInfo.setVer(((IDSeqOverflowException) ex).getRequestInfo().getVer());
-			responseInfo.setMsgId(((IDSeqOverflowException) ex).getRequestInfo().getMsgId());
+			responseInfo.setApiId(exception1.getRequestInfo().getApiId());
+			responseInfo.setVer(exception1.getRequestInfo().getVer());
+			responseInfo.setMsgId(exception1.getRequestInfo().getMsgId());
 			responseInfo.setTs(new Date().getTime());
 			responseInfo.setStatus(ResponseStatusEnum.FAILED.name());
 			List<Error> errorList = new ArrayList<Error>();
 			errorList.add(error);
 			return new ErrorRes(responseInfo, errorList);
-		} else if (ex instanceof IDSeqNotFoundException) {
-			Error error = new Error(HttpStatus.BAD_REQUEST.toString(), ((IDSeqNotFoundException) ex).getCustomMsg(),
+		} else if (ex instanceof IDSeqNotFoundException exception) {
+			Error error = new Error(HttpStatus.BAD_REQUEST.toString(), exception.getCustomMsg(),
 					null, new HashMap<String, String>());
 			ResponseInfo responseInfo = new ResponseInfo();
-			responseInfo.setApiId(((IDSeqNotFoundException) ex).getRequestInfo().getApiId());
-			responseInfo.setVer(((IDSeqNotFoundException) ex).getRequestInfo().getVer());
-			responseInfo.setMsgId(((IDSeqNotFoundException) ex).getRequestInfo().getMsgId());
+			responseInfo.setApiId(exception.getRequestInfo().getApiId());
+			responseInfo.setVer(exception.getRequestInfo().getVer());
+			responseInfo.setMsgId(exception.getRequestInfo().getMsgId());
 			responseInfo.setTs(new Date().getTime());
 			responseInfo.setStatus(ResponseStatusEnum.FAILED.name());
 			List<Error> errorList = new ArrayList<Error>();

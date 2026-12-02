@@ -1,7 +1,7 @@
 package org.egov.pgr.util;
 
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.contract.request.RequestInfo;
@@ -101,7 +101,7 @@ public class MigrationUtils {
         BusinessServiceResponse response = null;
         try {
             response = mapper.convertValue(result, BusinessServiceResponse.class);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException unused1) {
             throw new CustomException("PARSING ERROR", "Failed to parse response of workflow business service search");
         }
 
@@ -127,7 +127,7 @@ public class MigrationUtils {
         try{
             res = JsonPath.read(result,MDMS_DATA_JSONPATH);
         }
-        catch (Exception e){
+        catch (Exception unused2){
             throw new CustomException("JSONPATH_ERROR","Failed to parse mdms response");
         }
 

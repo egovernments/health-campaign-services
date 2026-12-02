@@ -1,12 +1,13 @@
 package com.tarento.analytics.handler;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.AggregateDto;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.Data;
@@ -47,7 +48,7 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
 
         JsonNode aggregationNode = aggregations.get(AGGREGATIONS);
         JsonNode chartNode = requestDto.getChartNode();
-        String plotLabel = chartNode.get(PLOT_LABEL).asText();
+        String plotLabel = chartNode.get(PLOT_LABEL).asString();
         JsonNode computedFields = chartNode.get(COMPUTED_FIELDS);
         JsonNode excludedFields = chartNode.get(EXCLUDED_COLUMNS);
         JsonNode excludedBucketKeys = chartNode.get(EXCLUDED_BUCKET_KEYS);
@@ -58,7 +59,7 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
         List<JsonNode> aggrNodes = aggregationNode.findValues(BUCKETS);
         boolean isPathSpecified = chartNode.get(IResponseHandler.AGGS_PATH)!=null && chartNode.get(IResponseHandler.AGGS_PATH).isArray();
         ArrayNode aggrsPaths = isPathSpecified ? (ArrayNode) chartNode.get(IResponseHandler.AGGS_PATH) : JsonNodeFactory.instance.arrayNode();
-        String action = chartNode.get(ACTION).asText();
+        String action = chartNode.get(ACTION).asString();
 
         Map<String, Double> divisors = new LinkedHashMap<>();
         ArrayNode divisorFields = (ArrayNode) chartNode.get(DIVISOR_FIELDS);
@@ -67,8 +68,8 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
                 JsonNode chartSpecificField = node.get(CHART_SPECIFIC);
                 if(chartSpecificField != null && divisorFields != null) {
                     divisorFields.forEach(divisor -> {
-                        if (chartSpecificField.get(divisor.asText()) != null && chartSpecificField.get(divisor.asText()).get(VALUE).asDouble() > 0.0) {
-                            divisors.put(divisor.asText(), chartSpecificField.get(divisor.asText()).get(VALUE).asDouble());
+                        if (chartSpecificField.get(divisor.asString()) != null && chartSpecificField.get(divisor.asString()).get(VALUE).asDouble() > 0.0) {
+                            divisors.put(divisor.asString(), chartSpecificField.get(divisor.asString()).get(VALUE).asDouble());
                         }
                     });
                 }
@@ -88,7 +89,7 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
                 Map<String, Plot> plotMap = new LinkedHashMap<>();
 
                 JsonNode keyAsString = bucket.get(IResponseHandler.KEY_AS_STRING);
-                String key = keyAsString == null || keyAsString.asText().isEmpty() ?  bucket.get(IResponseHandler.KEY).asText() : keyAsString.asText();
+                String key = keyAsString == null || keyAsString.asString().isEmpty() ?  bucket.get(IResponseHandler.KEY).asString() : keyAsString.asString();
 
                 //If aggrPath is specified.
                 if(aggrsPaths.size()>0){
@@ -127,9 +128,9 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
             JsonNode constColumns = chartNode.get(INCLUDE_CONSTANT_COLUMNS);
             Map<String, Plot> constPlotMap = new LinkedHashMap<>();
             constColumns.forEach(item -> {
-                JsonNode value = aggregationNode.findValue(item.asText()).findValue("value");
-                Plot tempPlot = new Plot(item.asText(), value.asDouble(), "number");
-                constPlotMap.put(item.asText(), tempPlot);
+                JsonNode value = aggregationNode.findValue(item.asString()).findValue("value");
+                Plot tempPlot = new Plot(item.asString(), value.asDouble(), "number");
+                constPlotMap.put(item.asString(), tempPlot);
             });
             for (String key : mappings.keySet()) {
                 Map<String, Plot> plotMap = mappings.get(key);
@@ -180,7 +181,7 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
                     List<Plot> newDataList = new ArrayList<>();
                     orderColumns.forEach(columnName -> {
                         List<Plot> plotObj = finaldata.getPlots().stream()
-                                .filter(plot -> plot.getName().equals(columnName.asText()))
+                                .filter(plot -> plot.getName().equals(columnName.asString()))
                                 .collect(Collectors.toList());
                         newDataList.add(plotObj.get(0));
                     });
@@ -190,7 +191,7 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
         }
 
         if (chartNode.has("sort")) {
-            dataList = sortingHelper.tableSort(dataList, chartNode.get("sort").asText());
+            dataList = sortingHelper.tableSort(dataList, chartNode.get("sort").asString());
         }
 
         return getAggregatedDto(chartNode, dataList, requestDto.getVisualizationCode());
@@ -210,7 +211,7 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
         JsonNode valNode = bucketNode.findValue(VALUE) != null ? bucketNode.findValue(VALUE) : bucketNode.findValue(DOC_COUNT);
         Double value = valNode.isDouble() ? valNode.asDouble() : valNode.asInt();
         String dataType = getDataType(chartNode, headerName, valNode);
-        //String headerName = bucketNode.findValue(KEY).asText();
+        //String headerName = bucketNode.findValue(KEY).asString();
         Plot plot = new Plot(headerName, value, dataType);
 
         if (mappings.containsKey(key)) {
@@ -227,7 +228,7 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
         if(property!=null){
             try {
                 list = mapper.readValue(property.toString(), new TypeReference<List<String>>(){});
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 throw new RuntimeException(e);
             }
         }
@@ -243,7 +244,7 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
      */
     private void processNestedObjects(List<String> excludedBucketKeys, JsonNode node, Map<String, Map<String, Plot>> mappings, String key, Map<String, Plot> plotMap,JsonNode chartNode ){
 
-        Iterator<String> fieldNames = node.fieldNames();
+        Iterator<String> fieldNames = node.propertyNames().iterator();
         while(fieldNames.hasNext()) {
             String fieldName = fieldNames.next();
             if (excludedBucketKeys != null && excludedBucketKeys.contains(fieldName)) {
@@ -252,7 +253,7 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
             if(node.get(fieldName).isArray()){
                 ArrayNode bucketNodes = (ArrayNode) node.get(fieldName);
                 bucketNodes.forEach(bucketNode -> {
-                    process(bucketNode, mappings, key, bucketNode.findValue(KEY).asText() , plotMap,chartNode);
+                    process(bucketNode, mappings, key, bucketNode.findValue(KEY).asString() , plotMap,chartNode);
                 });
 
             } else if(node.get(fieldName).isObject() && node.get(fieldName).get(VALUE)!=null){
@@ -270,24 +271,24 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
     private void processWithSpecifiedKeys(ArrayNode aggrsPaths, JsonNode bucket, Map<String, Map<String, Plot>> mappings, String key, Map<String, Plot> plotMap,JsonNode chartNode ){
 
         aggrsPaths.forEach(headerPath -> {
-            JsonNode valueNode = bucket.findValue(headerPath.asText());
+            JsonNode valueNode = bucket.findValue(headerPath.asString());
             //Double value = (null == valueNode || null == valueNode.get(VALUE)) ? 0.0 : valueNode.get(VALUE).asDouble();
             Double doc_value = 0.0;
             if(valueNode!=null)
                 doc_value = (null == valueNode.findValue(DOC_COUNT)) ? 0.0 : valueNode.findValue(DOC_COUNT).asDouble();
             Double value = (null == valueNode || null == valueNode.findValue(VALUE)) ? doc_value : valueNode.findValue(VALUE).asDouble();
-            String dataType = getDataType(chartNode, headerPath.asText(), valueNode);
+            String dataType = getDataType(chartNode, headerPath.asString(), valueNode);
             
             if(chartNode.get(IS_ROUND_OFF)!=null && chartNode.get(IS_ROUND_OFF).asBoolean()) {
             	value =  (double) Math.round(value);
             }
-            Plot plot = new Plot(headerPath.asText(), value, dataType);
+            Plot plot = new Plot(headerPath.asString(), value, dataType);
             if (mappings.containsKey(key)) {
-                double newval = mappings.get(key).get(headerPath.asText()) == null ? value : (mappings.get(key).get(headerPath.asText()).getValue() + value);
+                double newval = mappings.get(key).get(headerPath.asString()) == null ? value : (mappings.get(key).get(headerPath.asString()).getValue() + value);
                 plot.setValue(newval);
-                mappings.get(key).put(headerPath.asText(), plot);
+                mappings.get(key).put(headerPath.asString(), plot);
             } else {
-                plotMap.put(headerPath.asText(), plot);
+                plotMap.put(headerPath.asString(), plot);
             }
         });
     }
@@ -298,9 +299,9 @@ public class AdvanceTableChartResponseHandler implements IResponseHandler {
 		if (chartNode.get("pathDataTypeMapping") != null) {
 			JsonNode pathDataMapping = chartNode.get("pathDataTypeMapping");
 			JsonNode node = pathDataMapping.findValue(headerName);
-			return node.textValue();
+			return node.stringValue();
 		} else if( chartNode.get(VALUE_TYPE) != null) {
-			return chartNode.get(VALUE_TYPE).asText();
+			return chartNode.get(VALUE_TYPE).asString();
 		}else {
 			return valueNode.isDouble() ? "amount" : "number";
 		}

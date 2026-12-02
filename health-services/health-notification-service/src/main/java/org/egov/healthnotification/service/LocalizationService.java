@@ -1,6 +1,6 @@
 package org.egov.healthnotification.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.http.client.ServiceRequestClient;
 import org.egov.healthnotification.config.HealthNotificationProperties;
@@ -133,8 +133,8 @@ public class LocalizationService {
 
                 for (JsonNode messageNode : messagesArray) {
                     if (messageNode.has("code") && messageNode.has("message")) {
-                        String code = messageNode.get("code").asText();
-                        String message = messageNode.get("message").asText();
+                        String code = messageNode.get("code").asString();
+                        String message = messageNode.get("message").asString();
 
                         // Cache key format: tenantId_locale_code
                         String cacheKey = buildCacheKey(tenantId, locale, code);
@@ -270,7 +270,7 @@ public class LocalizationService {
                 if (messagesArray.size() > 0) {
                     JsonNode messageNode = messagesArray.get(0);
                     if (messageNode.has("message")) {
-                        String message = messageNode.get("message").asText();
+                        String message = messageNode.get("message").asString();
                         log.info("Successfully fetched localization message for templateCode: {}", templateCode);
                         return message;
                     }

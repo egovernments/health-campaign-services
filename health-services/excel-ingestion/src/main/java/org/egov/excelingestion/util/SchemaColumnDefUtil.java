@@ -1,7 +1,8 @@
 package org.egov.excelingestion.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.excelingestion.config.ErrorConstants;
 import org.egov.excelingestion.exception.CustomExceptionHandler;
@@ -37,7 +38,7 @@ public class SchemaColumnDefUtil {
         List<ColumnDef> columns = new ArrayList<>();
         
         try {
-            ObjectMapper mapper = new ObjectMapper();
+            ObjectMapper mapper = JsonMapper.builder().configureForJackson2().build();
             JsonNode root = mapper.readTree(schemaJson);
             
             // Process stringProperties

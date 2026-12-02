@@ -1,6 +1,7 @@
 package org.egov.excelingestion.generator;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.excelingestion.config.ProcessingConstants;
 import org.egov.excelingestion.exception.CustomExceptionHandler;
@@ -147,7 +148,7 @@ public class BoundaryHierarchySheetGenerator implements IExcelPopulatorSheetGene
                 Map<String, Object> properties = (Map<String, Object>) data.get("properties");
                 
                 if (properties != null) {
-                    ObjectMapper mapper = new ObjectMapper();
+                    ObjectMapper mapper = JsonMapper.builder().configureForJackson2().build();
                     String schemaJson = mapper.writeValueAsString(properties);
                     columns = schemaColumnDefUtil.convertSchemaToColumnDefs(schemaJson);
                     log.info("Successfully fetched {} schema columns for projectType: {}", columns.size(), projectType);

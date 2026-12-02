@@ -1,16 +1,15 @@
 package org.egov.pgr.config;
 
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.egov.tracer.config.TracerConfiguration;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
@@ -19,7 +18,7 @@ import java.util.TimeZone;
 
 @Component
 @Data
-@Import({TracerConfiguration.class})
+@Import({Boot4TracerConfiguration.class})
 @NoArgsConstructor
 @AllArgsConstructor
 public class PGRConfiguration {
@@ -36,10 +35,9 @@ public class PGRConfiguration {
     }
 
     @Bean
-    @Autowired
-    public MappingJackson2HttpMessageConverter jacksonConverter(ObjectMapper objectMapper) {
-        MappingJackson2HttpMessageConverter converter = new MappingJackson2HttpMessageConverter();
-        converter.setObjectMapper(objectMapper);
+    public JacksonJsonHttpMessageConverter jacksonConverter(JsonMapper objectMapper) {
+        JacksonJsonHttpMessageConverter converter = new JacksonJsonHttpMessageConverter(objectMapper);
+
         return converter;
     }
 
@@ -215,10 +213,10 @@ public class PGRConfiguration {
 
     @Value("${pgr.business.level.sla}")
     private Long businessLevelSla;
-    
+
     @Value("${egov.dynamicdata.period}")
     private String numberOfDays;
-    
+
     @Value("${egov.complaints.category}")
     private String complaintTypes;
 

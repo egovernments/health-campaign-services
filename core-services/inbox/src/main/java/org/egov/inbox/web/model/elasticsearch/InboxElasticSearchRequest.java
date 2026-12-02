@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.egov.inbox.web.model.RequestInfo;
 
-;
+
 
 @Builder
 @AllArgsConstructor

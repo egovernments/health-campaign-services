@@ -50,7 +50,7 @@ public class ServiceDefinitionRequestValidator {
             if(!ObjectUtils.isEmpty(attributeDefinition.getRegex())){
                 try {
                     Pattern.compile(attributeDefinition.getRegex(), Pattern.CASE_INSENSITIVE);
-                }catch (Exception e){
+                }catch (Exception unused1){
                     throw new CustomException(INVALID_REGEX_ERR_CODE, INVALID_REGEX_ERR_MSG + attributeDefinition.getCode());
                 }
             }

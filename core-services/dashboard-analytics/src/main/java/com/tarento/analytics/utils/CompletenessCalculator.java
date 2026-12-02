@@ -13,7 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.tarento.analytics.constant.Constants;
 import com.tarento.analytics.dto.CompletenessDto;
 
@@ -72,7 +72,7 @@ public class CompletenessCalculator {
 			return result;
 		}
 
-		Iterator<Map.Entry<String, JsonNode>> fields = datasetsNode.fields();
+		Iterator<Map.Entry<String, JsonNode>> fields = datasetsNode.properties().iterator();
 		while (fields.hasNext()) {
 			Map.Entry<String, JsonNode> entry = fields.next();
 			String responseKey = entry.getKey();
@@ -140,7 +140,7 @@ public class CompletenessCalculator {
 				matched = totalNode.get(VALUE).asLong();
 			}
 			if (totalNode.hasNonNull(RELATION)) {
-				relation = totalNode.get(RELATION).asText();
+				relation = totalNode.get(RELATION).asString();
 			}
 		}
 
@@ -203,7 +203,7 @@ public class CompletenessCalculator {
 		if (node.isBoolean()) {
 			return node.asBoolean();
 		}
-		return node.asText();
+		return node.asString();
 	}
 
 	/**
@@ -228,7 +228,7 @@ public class CompletenessCalculator {
 				continue;
 			}
 			if (!Constants.JsonPaths.TRANSFORM_DATA_RAW_DOCUMENTS
-					.equalsIgnoreCase(query.get(Constants.JsonPaths.TRANSFORM_DATA).asText())) {
+					.equalsIgnoreCase(query.get(Constants.JsonPaths.TRANSFORM_DATA).asString())) {
 				continue;
 			}
 			keys.add(datasetKey(query));
@@ -238,12 +238,12 @@ public class CompletenessCalculator {
 
 	private String datasetKey(JsonNode query) {
 		if (query.hasNonNull("key")) {
-			return query.get("key").asText();
+			return query.get("key").asString();
 		}
 		if (query.hasNonNull(Constants.JsonPaths.TRANSFORM_KEY)) {
-			return query.get(Constants.JsonPaths.TRANSFORM_KEY).asText();
+			return query.get(Constants.JsonPaths.TRANSFORM_KEY).asString();
 		}
-		return query.hasNonNull(Constants.JsonPaths.INDEX_NAME) ? query.get(Constants.JsonPaths.INDEX_NAME).asText() : "";
+		return query.hasNonNull(Constants.JsonPaths.INDEX_NAME) ? query.get(Constants.JsonPaths.INDEX_NAME).asString() : "";
 	}
 
 	/** Mirrors the suffixing applied when two datasets resolve to the same response key. */

@@ -43,7 +43,7 @@ package org.egov.hrms.model;
 import lombok.*;
 import org.egov.hrms.web.contract.User;
 import org.egov.tracer.annotations.CustomSafeHtml;
-import org.hibernate.validator.constraints.NotEmpty;
+import jakarta.validation.constraints.NotEmpty;
 import org.springframework.validation.annotation.Validated;
 
 import jakarta.validation.Valid;

@@ -11,9 +11,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.AggregateDto;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.Data;
@@ -45,8 +45,8 @@ public class TableChartResponseHandler implements IResponseHandler {
 
         JsonNode aggregationNode = aggregations.get(AGGREGATIONS);
         JsonNode chartNode = requestDto.getChartNode();
-        String postAggrTheoryName = chartNode.get(POST_AGGREGATION_THEORY) == null ? "" :  chartNode.get(POST_AGGREGATION_THEORY).asText();
-        String plotLabel = chartNode.get(PLOT_LABEL).asText();
+        String postAggrTheoryName = chartNode.get(POST_AGGREGATION_THEORY) == null ? "" :  chartNode.get(POST_AGGREGATION_THEORY).asString();
+        String plotLabel = chartNode.get(PLOT_LABEL).asString();
         ArrayNode pathDataTypeMap = (ArrayNode) chartNode.get(TYPE_MAPPING);
         ArrayNode aggrsPaths = (ArrayNode) chartNode.get(IResponseHandler.AGGS_PATH);
         Map<String, Map<String, Plot>> mappings = new HashMap<>();
@@ -58,28 +58,28 @@ public class TableChartResponseHandler implements IResponseHandler {
             ArrayNode buckets = (ArrayNode) node;
             buckets.forEach(bucket -> {
                 Map<String, Plot> plotMap = new LinkedHashMap<>();
-                String key = bucket.findValue(IResponseHandler.KEY).asText();
+                String key = bucket.findValue(IResponseHandler.KEY).asString();
 
                 aggrsPaths.forEach(headerPath -> {
-                    JsonNode datatype = pathDataTypeMap.findValue(headerPath.asText());
+                    JsonNode datatype = pathDataTypeMap.findValue(headerPath.asString());
 
-                    if(datatype.asText().equalsIgnoreCase(STRING_DATATYPE)){
-                        addPlotFromBucketForString(headerPath.asText(),bucket,plotMap);
+                    if(datatype.asString().equalsIgnoreCase(STRING_DATATYPE)){
+                        addPlotFromBucketForString(headerPath.asString(),bucket,plotMap);
                     }
                     else {
-                        JsonNode valueNode = bucket.findValue(headerPath.asText());
+                        JsonNode valueNode = bucket.findValue(headerPath.asString());
                         //Double value = (null == valueNode || null == valueNode.get(VALUE)) ? 0.0 : valueNode.get(VALUE).asDouble();
                         Double doc_value = 0.0;
                         if(valueNode!=null)
                             doc_value = (null == valueNode.findValue(DOC_COUNT)) ? 0.0 : valueNode.findValue(DOC_COUNT).asDouble();
                         Double value = (null == valueNode || null == valueNode.findValue(VALUE)) ? doc_value : valueNode.findValue(VALUE).asDouble();
-                        Plot plot = new Plot(headerPath.asText(), value, datatype.asText());
+                        Plot plot = new Plot(headerPath.asString(), value, datatype.asString());
                         if (mappings.containsKey(key)) {
-                            double newval = mappings.get(key).get(headerPath.asText()) == null ? value : (mappings.get(key).get(headerPath.asText()).getValue() + value);
+                            double newval = mappings.get(key).get(headerPath.asString()) == null ? value : (mappings.get(key).get(headerPath.asString()).getValue() + value);
                             plot.setValue(newval);
-                            mappings.get(key).put(headerPath.asText(), plot);
+                            mappings.get(key).put(headerPath.asString(), plot);
                         } else {
-                            plotMap.put(headerPath.asText(), plot);
+                            plotMap.put(headerPath.asString(), plot);
                         }
                     }
 
@@ -138,11 +138,11 @@ public class TableChartResponseHandler implements IResponseHandler {
     private void addPlotFromBucketForString(String headerPath, JsonNode bucket, Map<String, Plot> plotMap){
         try{
             JsonNode valueNode = bucket.findPath(headerPath);
-            String key = valueNode.findValue(IResponseHandler.KEY).asText();
+            String key = valueNode.findValue(IResponseHandler.KEY).asString();
             Plot plot = new Plot(headerPath, key, STRING_DATATYPE);
             plotMap.put(headerPath, plot);
         }
-        catch (Exception e){
+        catch (Exception unused1){
             logger.error("Error while creating plot object for aggragation paths");
             logger.info("headerPath: "+headerPath);
             logger.info("bucket: "+bucket);

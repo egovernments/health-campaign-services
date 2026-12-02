@@ -41,7 +41,8 @@
 package org.egov.hrms;
 
 import java.util.TimeZone;
-
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.annotation.PostConstruct;
 
 import lombok.extern.slf4j.Slf4j;
@@ -51,7 +52,7 @@ import org.egov.hrms.repository.RestCallRepository;
 import org.egov.hrms.service.DefaultUserService;
 import org.egov.hrms.service.IndividualService;
 import org.egov.hrms.service.UserService;
-import org.egov.tracer.config.TracerConfiguration;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
@@ -60,13 +61,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
 import org.springframework.context.annotation.Primary;
 
 @SpringBootApplication
 @ComponentScan(basePackages = { "org.egov.hrms", "org.egov.hrms.web.controller" , "org.egov.hrms.config"})
-@Import({TracerConfiguration.class, MultiStateInstanceUtil.class})
+@Import({Boot4TracerConfiguration.class, MultiStateInstanceUtil.class})
 @Slf4j
 public class EgovEmployeeApplication {
 
@@ -80,10 +81,11 @@ public class EgovEmployeeApplication {
 
     @Bean
     public ObjectMapper getObjectMapper() {
-        final ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-        objectMapper.setTimeZone(TimeZone.getTimeZone(timeZone));
-        return objectMapper;
+        return JsonMapper.builder().configureForJackson2()
+                .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+				.defaultTimeZone(TimeZone.getTimeZone(timeZone))
+				.build();
     }
 
     @Bean

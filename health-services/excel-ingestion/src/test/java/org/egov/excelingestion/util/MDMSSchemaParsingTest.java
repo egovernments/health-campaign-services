@@ -1,7 +1,8 @@
 package org.egov.excelingestion.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
 import org.egov.excelingestion.config.ExcelIngestionConfig;
@@ -84,7 +85,7 @@ public class MDMSSchemaParsingTest {
         }
         """;
         
-        ObjectMapper objectMapper = new ObjectMapper();
+        ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
         JsonNode schemaNode = objectMapper.readTree(mockSchema);
         
         // Create SchemaBasedSheetGenerator instance

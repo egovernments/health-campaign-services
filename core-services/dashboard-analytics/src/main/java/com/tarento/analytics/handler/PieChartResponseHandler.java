@@ -1,9 +1,9 @@
 package com.tarento.analytics.handler;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.ConfigurationLoader;
 import com.tarento.analytics.dto.AggregateDto;
 import com.tarento.analytics.dto.AggregateRequestDto;
@@ -40,29 +40,29 @@ public class PieChartResponseHandler implements IResponseHandler {
 
         JsonNode aggregationNode = aggregations.get(AGGREGATIONS);
         JsonNode chartNode = requestDto.getChartNode();
-        String headerKey = chartNode.get(CHART_NAME).asText();
+        String headerKey = chartNode.get(CHART_NAME).asString();
         List<Plot> headerPlotList = new ArrayList<>();
         List<Double> totalValue = new ArrayList<>();
         Map<String, Double> plotMap = new LinkedHashMap<>();
         
-        String symbol = chartNode.get(IResponseHandler.VALUE_TYPE).asText();
+        String symbol = chartNode.get(IResponseHandler.VALUE_TYPE).asString();
         ArrayNode aggrsPaths = (ArrayNode) chartNode.get(IResponseHandler.AGGS_PATH);
 
         /**
          * For every aggregation on plot object is added
          */
         aggrsPaths.forEach(headerPath -> {
-            aggregationNode.findValues(headerPath.asText()).stream().forEach(valueNode->{
+            aggregationNode.findValues(headerPath.asString()).stream().forEach(valueNode->{
                 if(valueNode.has(BUCKETS)){
                     JsonNode buckets = valueNode.findValue(BUCKETS);
                     buckets.forEach(bucket -> {
                         Double val = valueNode.findValues(VALUE).isEmpty() ? bucket.findValue(DOC_COUNT).asInt() : bucket.findValue(VALUE).asDouble();
                         totalValue.add(val);
-                        if(plotMap.containsKey(bucket.findValue(KEY).asText())) {
-                        	val = val + plotMap.get(bucket.findValue(KEY).asText());
+                        if(plotMap.containsKey(bucket.findValue(KEY).asString())) {
+                         val = val + plotMap.get(bucket.findValue(KEY).asString());
                         }
-                        plotMap.put(bucket.findValue(KEY).asText(), new Double("0") + val);
-//                        Plot plot = new Plot(bucket.findValue(KEY).asText(), val, symbol);
+                        plotMap.put(bucket.findValue(KEY).asString(), Double.valueOf("0") + val);
+//                        Plot plot = new Plot(bucket.findValue(KEY).asString(), val, symbol);
 //                        headerPlotList.add(plot);
                     });
 
@@ -70,13 +70,13 @@ public class PieChartResponseHandler implements IResponseHandler {
                     List<JsonNode> valueNodes = valueNode.findValues(VALUE).isEmpty() ? valueNode.findValues(DOC_COUNT) : valueNode.findValues(VALUE);
                     double sum = valueNodes.stream().mapToLong(o -> o.asLong()).sum();
                     totalValue.add(sum);
-                    if(plotMap.containsKey(headerPath.asText())) {
-                    	plotMap.put(headerPath.asText(),plotMap.get(headerPath.asText())+sum);
+                    if(plotMap.containsKey(headerPath.asString())) {
+                     plotMap.put(headerPath.asString(),plotMap.get(headerPath.asString())+sum);
                     }
                     else {
-                    	plotMap.put(headerPath.asText(), sum);
+                     plotMap.put(headerPath.asString(), sum);
                     }
-//                    Plot plot = new Plot(headerPath.asText(), sum, symbol);
+//                    Plot plot = new Plot(headerPath.asString(), sum, symbol);
 //                    headerPlotList.add(plot);
                 }
             });

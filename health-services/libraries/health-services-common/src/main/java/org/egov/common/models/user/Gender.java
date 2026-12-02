@@ -42,5 +42,5 @@ package org.egov.common.models.user;
 
 public enum Gender {
     //This order should not be interrupted
-    FEMALE, MALE, OTHERS, TRANSGENDER;
+    FEMALE, MALE, OTHERS, TRANSGENDER
 }

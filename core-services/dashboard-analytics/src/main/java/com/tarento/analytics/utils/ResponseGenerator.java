@@ -1,16 +1,16 @@
 package com.tarento.analytics.utils;
 
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 public class ResponseGenerator {
 
 
-	private static ObjectMapper objectMapper = new ObjectMapper();
+	private static ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
-    public static String failureResponse() throws JsonProcessingException{
+    public static String failureResponse(){
 	ObjectNode response = objectMapper.createObjectNode();
 	response.put(JsonKey.STATUS_CODE, ResponseCode.FAILURE.getErrorCode());
 	response.put(JsonKey.STATUS_MESSAGE,
@@ -21,7 +21,7 @@ public class ResponseGenerator {
     }
     
     
-    public static String failureResponse(String message) throws JsonProcessingException{
+    public static String failureResponse(String message){
         ObjectNode actualResponse = objectMapper.createObjectNode();
 
     	ObjectNode response = objectMapper.createObjectNode();
@@ -34,7 +34,7 @@ public class ResponseGenerator {
     	return JSONObjectUtil.getJsonString(objectMapper,actualResponse);
         }
 
-    public static String failureResponse(String errorCode, String message) throws JsonProcessingException{
+    public static String failureResponse(String errorCode, String message){
         ObjectNode actualResponse = objectMapper.createObjectNode();
 
     	ObjectNode response = objectMapper.createObjectNode();
@@ -47,7 +47,7 @@ public class ResponseGenerator {
     	return JSONObjectUtil.getJsonString(objectMapper,actualResponse);
     }
 
-	public static String successResponse(Object obj) throws JsonProcessingException {
+	public static String successResponse(Object obj) {
 		ObjectNode actualResponse = objectMapper.createObjectNode();
 
 		ObjectNode response = objectMapper.createObjectNode();
@@ -67,7 +67,7 @@ public class ResponseGenerator {
      *
      * @return ObjectNode object.
      */
-    public static String successResponse(String message) throws JsonProcessingException{
+    public static String successResponse(String message){
     ObjectNode actualResponse = objectMapper.createObjectNode();
 	ObjectNode response = objectMapper.createObjectNode();
 	response.put(JsonKey.STATUS_CODE, ResponseCode.Success.getErrorCode());

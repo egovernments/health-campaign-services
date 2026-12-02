@@ -348,7 +348,7 @@ public class EmployeeValidator {
         employees.forEach(employee -> {
             if (!StringUtils.isEmpty(employee.getCode())) {
                 usernamesByTenant
-                        .computeIfAbsent(employee.getTenantId(), k -> new LinkedHashSet<>())
+                        .computeIfAbsent(employee.getTenantId(), unused1 -> new LinkedHashSet<>())
                         .add(employee.getCode());
             }
         });
@@ -404,7 +404,7 @@ public class EmployeeValidator {
         employees.forEach(employee -> {
             if (!StringUtils.isEmpty(employee.getCode())) {
                 usernamesByTenant
-                        .computeIfAbsent(employee.getTenantId(), k -> new LinkedHashSet<>())
+                        .computeIfAbsent(employee.getTenantId(), unused2 -> new LinkedHashSet<>())
                         .add(employee.getCode());
             }
         });

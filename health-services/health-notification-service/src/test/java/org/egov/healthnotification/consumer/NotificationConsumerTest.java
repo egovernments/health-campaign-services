@@ -8,8 +8,8 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.egov.healthnotification.service.NotificationProcessorService;
 import org.egov.healthnotification.service.hfreferral.HFReferralNotificationAdapter;
@@ -39,7 +39,7 @@ class NotificationConsumerTest {
     private NotificationProcessorService processor;
 
     @Spy
-    private ObjectMapper objectMapper = new ObjectMapper();
+    private ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     @Test
     void consumeNotificationEvent_stockSchema_routesToStockAdapter() {

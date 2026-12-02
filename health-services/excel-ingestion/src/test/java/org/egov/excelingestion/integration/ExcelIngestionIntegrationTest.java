@@ -16,11 +16,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -46,22 +46,22 @@ class ExcelIngestionIntegrationTest {
     @Autowired
     private ExcelDataPopulator excelDataPopulator;
 
-    @MockBean
+    @MockitoBean
     private FileStoreService fileStoreService;
 
-    @MockBean
+    @MockitoBean
     private LocalizationService localizationService;
 
-    @MockBean
+    @MockitoBean
     private ConfigBasedProcessingService configBasedProcessingService;
 
-    @MockBean
+    @MockitoBean
     private GeneratedFileRepository generatedFileRepository;
 
-    @MockBean
+    @MockitoBean
     private ProcessingRepository processingRepository;
 
-    @MockBean
+    @MockitoBean
     private SheetDataTempRepository sheetDataTempRepository;
 
     private RequestInfo requestInfo;

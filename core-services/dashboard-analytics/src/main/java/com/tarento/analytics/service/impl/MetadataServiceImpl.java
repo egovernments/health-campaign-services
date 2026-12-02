@@ -22,11 +22,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 import com.google.gson.Gson;
 import com.tarento.analytics.ConfigurationLoader;
 import com.tarento.analytics.dto.RoleDto;
@@ -74,7 +75,7 @@ public class MetadataServiceImpl implements MetadataService {
 		for(JsonNode role: rolesArray){
 			logger.info("role name: " + role.get("roleName"));
 			logger.info("role ID: " + role.get("roleId"));
-			String roleId = role.get("roleId").asText();
+			String roleId = role.get("roleId").asString();
 
 			//Object roleId = roleIds.stream().filter(x -> role.get(Constants.DashBoardConfig.ROLE_ID).asLong() == (x.getId())).findAny().orElse(null);
 			if (null != roleId) {
@@ -86,10 +87,10 @@ public class MetadataServiceImpl implements MetadataService {
 					JsonNode name = JsonNodeFactory.instance.textNode("");
 					JsonNode id = JsonNodeFactory.instance.textNode("");
 					JsonNode title = JsonNodeFactory.instance.textNode(fyInfo);
-					if (db.get(Constants.DashBoardConfig.ID).asText().equalsIgnoreCase(dashboardId)) {
+					if (db.get(Constants.DashBoardConfig.ID).asString().equalsIgnoreCase(dashboardId)) {
 						//dasboardNodes.forEach(dbNode -> {
 						for(JsonNode dbNode : dasboardNodes){
-							if (dbNode.get(Constants.DashBoardConfig.ID).asText().equalsIgnoreCase(dashboardId)) {
+							if (dbNode.get(Constants.DashBoardConfig.ID).asString().equalsIgnoreCase(dashboardId)) {
 								logger.info("dbNode: " + dbNode);
 								name = dbNode.get(Constants.DashBoardConfig.NAME);
 								id = dbNode.get(Constants.DashBoardConfig.ID);
@@ -103,7 +104,7 @@ public class MetadataServiceImpl implements MetadataService {
 
 								if (catagory != null) {
 									dbNode.get(Constants.DashBoardConfig.VISUALISATIONS).forEach(visual -> {
-										if (visual.get(Constants.DashBoardConfig.NAME).asText().equalsIgnoreCase(catagory))
+										if (visual.get(Constants.DashBoardConfig.NAME).asString().equalsIgnoreCase(catagory))
 											visArray.add(visual);
 									});
 								} else {
@@ -150,13 +151,13 @@ public class MetadataServiceImpl implements MetadataService {
 					ArrayNode visArray = JsonNodeFactory.instance.arrayNode();
 					if(catagory != null) {
 						copyDashboard.get("visualizations").forEach(visual ->{
-							if(visual.get("name").asText().equalsIgnoreCase(catagory)){
+							if(visual.get("name").asString().equalsIgnoreCase(catagory)){
 								visArray.add(visual);
 							}
 						});
 						copyDashboard.set("visualizations", visArray);
 					}
-					if(dashboard.get("id").asText().equalsIgnoreCase(dashboardId)){
+					if(dashboard.get("id").asString().equalsIgnoreCase(dashboardId)){
 						dbArray.add(copyDashboard);
 					}
 				});
@@ -175,7 +176,7 @@ public class MetadataServiceImpl implements MetadataService {
 		HttpEntity<String> requestEntity = new HttpEntity<>("{}", headers);
 		ResponseEntity<String> response = restTemplate.exchange(uri, HttpMethod.POST, requestEntity, String.class);
 		String targetdistrict = response.getBody();
-		ObjectMapper objectMapper = new ObjectMapper();
+		ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 		JsonNode jsonNode = objectMapper.readTree(targetdistrict);
 		ArrayNode array = (ArrayNode) jsonNode.at("/MdmsRes/tenant/tenants");
 
@@ -186,7 +187,7 @@ public class MetadataServiceImpl implements MetadataService {
 		try{
 			br = new BufferedReader(new FileReader(getFile));
 			sample = new Gson().fromJson(br, Tenants.class);
-		}catch (Exception e){
+		}catch (Exception unused1){
 			logger.info("Error occured while reading tenants file.");
 		}finally{
 			br.close();

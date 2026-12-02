@@ -1,6 +1,6 @@
 package org.egov.id.consumer;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.models.idgen.IDPoolGenerationKafkaRequest;
 import org.egov.common.models.idgen.IdRecord;

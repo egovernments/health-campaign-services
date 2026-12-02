@@ -1,6 +1,6 @@
 package org.egov.healthnotification.service.hfreferral;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.healthnotification.Constants;
 import org.egov.healthnotification.config.HealthNotificationProperties;
@@ -56,8 +56,8 @@ public class HFReferralNotificationAdapter {
     public List<NotificationEvent> buildNotificationEvents(JsonNode record, String topic) {
         List<NotificationEvent> events = new ArrayList<>();
 
-        String recordId = record.path("id").asText("unknown");
-        String clientReferenceId = record.path("clientReferenceId").asText("unknown");
+        String recordId = record.path("id").asString("unknown");
+        String clientReferenceId = record.path("clientReferenceId").asString("unknown");
 
         log.info("HFReferral notification adapter invoked for record id={}, clientReferenceId={}, topic={}",
                 recordId, clientReferenceId, topic);
@@ -68,7 +68,7 @@ public class HFReferralNotificationAdapter {
             return events;
         }
 
-        String tenantId = record.path("tenantId").asText("");
+        String tenantId = record.path("tenantId").asString("");
         if (tenantId.isBlank()) {
             log.warn("No tenantId in HFReferral record id={}. Skipping.", recordId);
             return events;
@@ -102,7 +102,7 @@ public class HFReferralNotificationAdapter {
         String locale = (locales != null && !locales.isEmpty()) ? locales.get(0) : Constants.DEFAULT_LOCALE;
 
         // Resolve projectFacilityId → facilityId via project facility search API
-        String projectFacilityId = record.path("projectFacilityId").asText("");
+        String projectFacilityId = record.path("projectFacilityId").asString("");
         if (projectFacilityId.isBlank()) {
             log.warn("No projectFacilityId in HFReferral record id={}. Skipping notification.", recordId);
             return events;
@@ -161,11 +161,11 @@ public class HFReferralNotificationAdapter {
 
         placeholders.put(Constants.PLACEHOLDER_REFERRAL_NAME,
                 getAdditionalFieldValue(record, Constants.ADDITIONAL_FIELD_NAME_OF_REFERRAL,
-                        record.path("name").asText("")));
+                        record.path("name").asString("")));
         placeholders.put(Constants.PLACEHOLDER_REFERRAL_CODE,
-                record.path("referralCode").asText(""));
+                record.path("referralCode").asString(""));
         placeholders.put(Constants.PLACEHOLDER_SYMPTOM,
-                record.path("symptom").asText(""));
+                record.path("symptom").asString(""));
         placeholders.put(Constants.PLACEHOLDER_GENDER,
                 getAdditionalFieldValue(record, Constants.ADDITIONAL_FIELD_GENDER, ""));
         placeholders.put(Constants.PLACEHOLDER_AGE_IN_MONTHS,
@@ -195,10 +195,10 @@ public class HFReferralNotificationAdapter {
         Map<String, String> data = new HashMap<>();
         data.put("notificationType", Constants.NOTIFICATION_TYPE_REFERRAL);
         data.put("eventType", Constants.EVENT_TYPE_REFERRAL_CREATED);
-        data.put("referralCode", record.path("referralCode").asText(""));
-        data.put("beneficiaryId", record.path("beneficiaryId").asText(""));
-        data.put("projectId", record.path("projectId").asText(""));
-        data.put("projectFacilityId", record.path("projectFacilityId").asText(""));
+        data.put("referralCode", record.path("referralCode").asString(""));
+        data.put("beneficiaryId", record.path("beneficiaryId").asString(""));
+        data.put("projectId", record.path("projectId").asString(""));
+        data.put("projectFacilityId", record.path("projectFacilityId").asString(""));
         data.put("screen", Constants.SCREEN_REFERRAL_DETAILS);
         return data;
     }
@@ -224,7 +224,7 @@ public class HFReferralNotificationAdapter {
         }
 
         for (JsonNode eventNode : eventNotifications) {
-            String type = eventNode.path(Constants.FIELD_EVENT_TYPE).asText();
+            String type = eventNode.path(Constants.FIELD_EVENT_TYPE).asString();
             boolean enabled = eventNode.path(Constants.FIELD_ENABLED).asBoolean(false);
 
             if (eventType.equals(type) && enabled) {
@@ -243,7 +243,7 @@ public class HFReferralNotificationAdapter {
         if (recipientRolesNode.isArray() && recipientRolesNode.size() > 0) {
             List<String> roles = new ArrayList<>();
             for (JsonNode roleNode : recipientRolesNode) {
-                String role = roleNode.asText(null);
+                String role = roleNode.asString(null);
                 if (role != null && !role.isBlank()) {
                     roles.add(role);
                 }
@@ -261,7 +261,7 @@ public class HFReferralNotificationAdapter {
         if (scheduledNotifications.isArray() && scheduledNotifications.size() > 0) {
             JsonNode first = scheduledNotifications.get(0);
             if (first.path(Constants.FIELD_ENABLED).asBoolean(false)) {
-                return first.path(Constants.FIELD_TEMPLATE_CODE).asText(null);
+                return first.path(Constants.FIELD_TEMPLATE_CODE).asString(null);
             }
         }
         return null;
@@ -273,7 +273,7 @@ public class HFReferralNotificationAdapter {
             JsonNode localeNode = config.getData().path(Constants.FIELD_LOCALE);
             if (localeNode.isArray()) {
                 for (JsonNode node : localeNode) {
-                    String locale = node.asText();
+                    String locale = node.asString();
                     if (locale != null && !locale.isBlank()) {
                         locales.add(locale);
                     }
@@ -297,8 +297,8 @@ public class HFReferralNotificationAdapter {
         JsonNode fields = record.path("additionalFields").path("fields");
         if (fields.isArray()) {
             for (JsonNode field : fields) {
-                if (key.equals(field.path("key").asText())) {
-                    return field.path("value").asText(defaultValue);
+                if (key.equals(field.path("key").asString())) {
+                    return field.path("value").asString(defaultValue);
                 }
             }
         }

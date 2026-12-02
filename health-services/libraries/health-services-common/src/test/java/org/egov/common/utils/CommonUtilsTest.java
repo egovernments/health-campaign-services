@@ -1,7 +1,7 @@
 package org.egov.common.utils;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.egov.common.contract.models.AuditDetails;
 import lombok.Builder;
 import lombok.Data;
@@ -738,7 +738,7 @@ class CommonUtilsTest {
         void shouldCallValidateMethod() {
                 List<Validator<SomeObject, OtherObject>> validators = new ArrayList<>();
                 validators.add(someValidator);
-                Predicate<Validator<SomeObject, OtherObject>> isApplicableForTest = validator -> true;
+                Predicate<Validator<SomeObject, OtherObject>> isApplicableForTest = unused1 -> true;
                 RequestInfo requestInfo = RequestInfoTestBuilder.builder()
                                 .withCompleteRequestInfo().build();
                 SomeObject someObject = SomeObject.builder().otherField("other-field")
@@ -792,7 +792,7 @@ class CommonUtilsTest {
 
         @Test
         @DisplayName("should call exceptionHandler with correct model")
-        void shouldCallExceptionHandlerWithCorrectModel() throws JsonProcessingException {
+        void shouldCallExceptionHandlerWithCorrectModel() {
                 Map<SomeRequest, ErrorDetails> errorDetailsMap = new HashMap<>();
                 Exception ex = new Exception();
                 SomeRequest someRequest = SomeRequest.builder()
@@ -805,7 +805,7 @@ class CommonUtilsTest {
                                 .apiDetails(ApiDetails.builder()
                                                 .url("some-url")
                                                 .contentType("application/json")
-                                                .requestBody(new ObjectMapper().writeValueAsString(someRequest))
+                                                .requestBody(JsonMapper.builder().configureForJackson2().build().writeValueAsString(someRequest))
                                                 .build())
                                 .errors(Arrays.asList(Error.builder()
                                                 .exception(ex)
@@ -825,7 +825,7 @@ class CommonUtilsTest {
                                 .apiDetails(org.egov.tracer.model.ApiDetails.builder()
                                                 .url("some-url")
                                                 .contentType("application/json")
-                                                .requestBody(new ObjectMapper().writeValueAsString(someRequest))
+                                                .requestBody(JsonMapper.builder().configureForJackson2().build().writeValueAsString(someRequest))
                                                 .build())
                                 .build());
                 ExceptionAdvise original = ErrorHandler.exceptionAdviseInstance;
@@ -847,7 +847,7 @@ class CommonUtilsTest {
 
         @Test
         @DisplayName("should throw custom exception when isBulk flag is false")
-        void shouldCallCustomExceptionWhenIsBulkFlagIsFalse() throws JsonProcessingException {
+        void shouldCallCustomExceptionWhenIsBulkFlagIsFalse() {
                 Map<SomeRequest, ErrorDetails> errorDetailsMap = new HashMap<>();
                 Exception ex = new Exception();
                 SomeRequest someRequest = SomeRequest.builder()
@@ -860,7 +860,7 @@ class CommonUtilsTest {
                                 .apiDetails(ApiDetails.builder()
                                                 .url("some-url")
                                                 .contentType("application/json")
-                                                .requestBody(new ObjectMapper().writeValueAsString(someRequest))
+                                                .requestBody(JsonMapper.builder().configureForJackson2().build().writeValueAsString(someRequest))
                                                 .build())
                                 .errors(Arrays.asList(Error.builder()
                                                 .exception(ex)
@@ -884,6 +884,6 @@ class CommonUtilsTest {
         }
 
         enum SomeEnum {
-                CREATE, UPDATE, DELETE;
+                CREATE, UPDATE, DELETE
         }
 }

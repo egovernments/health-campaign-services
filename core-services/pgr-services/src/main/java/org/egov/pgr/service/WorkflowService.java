@@ -1,6 +1,6 @@
 package org.egov.pgr.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.apache.commons.lang3.StringUtils;
 import org.egov.common.contract.request.RequestInfo;
 import org.egov.common.contract.request.User;
@@ -61,7 +61,7 @@ public class WorkflowService {
         BusinessServiceResponse response = null;
         try {
             response = mapper.convertValue(result, BusinessServiceResponse.class);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException unused1) {
             throw new CustomException("PARSING ERROR", "Failed to parse response of workflow business service search");
         }
 
@@ -148,7 +148,7 @@ public class WorkflowService {
             ProcessInstanceResponse processInstanceResponse = null;
             try {
                 processInstanceResponse = mapper.convertValue(result, ProcessInstanceResponse.class);
-            } catch (IllegalArgumentException e) {
+            } catch (IllegalArgumentException unused2) {
                 throw new CustomException("PARSING ERROR", "Failed to parse response of workflow processInstance search");
             }
 

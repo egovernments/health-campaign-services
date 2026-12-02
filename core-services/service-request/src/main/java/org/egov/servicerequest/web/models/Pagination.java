@@ -24,11 +24,11 @@ import jakarta.validation.Valid;
 public class Pagination {
     @JsonProperty("limit")
     @Valid
-    private Integer limit = new Integer(10);
+    private Integer limit = Integer.valueOf(10);
 
     @JsonProperty("offset")
     @Valid
-    private Integer offset = new Integer(0);
+    private Integer offset = Integer.valueOf(0);
 
     @JsonProperty("totalCount")
     @Valid

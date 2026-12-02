@@ -69,7 +69,7 @@ public class ProductVariantService {
                  ids -> {
                      try {
                          return productService.validateProductId(tenantId, ids);
-                     } catch (InvalidTenantIdException e) {
+                     } catch (InvalidTenantIdException unused1) {
                          throw new CustomException(INVALID_TENANT_ID, INVALID_TENANT_ID_MESSAGE);
                      }
                  });
@@ -100,7 +100,7 @@ public class ProductVariantService {
                 ids -> {
                     try {
                         return productService.validateProductId(tenantId, ids);
-                    } catch (InvalidTenantIdException e) {
+                    } catch (InvalidTenantIdException unused2) {
                         throw new CustomException(INVALID_TENANT_ID, INVALID_TENANT_ID_MESSAGE);
                     }
                 });
@@ -113,7 +113,7 @@ public class ProductVariantService {
         try {
             existingProductVariants = productVariantRepository
                     .findById(tenantId, productVariantIds);
-        } catch (InvalidTenantIdException e) {
+        } catch (InvalidTenantIdException unused3) {
             throw new CustomException(INVALID_TENANT_ID, INVALID_TENANT_ID_MESSAGE);
         }
 

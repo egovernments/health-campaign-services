@@ -95,7 +95,7 @@ public class HmHouseholdValidator implements Validator<HouseholdMemberBulkReques
                     .collect(Collectors.toMap(
                             d -> Objects.equals(columnName, ID_FIELD) ? d.getId() : d.getClientReferenceId(),
                             household -> household,
-                            (existingHousehold, replacementHousehold) -> existingHousehold
+                            (existingHousehold, unused1) -> existingHousehold
                     ));
 
             log.debug("getting unique household ids from valid household ids");

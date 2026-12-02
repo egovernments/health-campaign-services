@@ -1,9 +1,9 @@
 package digit.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.NullNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.NullNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import digit.repository.PlanConfigurationRepository;
 import digit.web.models.*;
@@ -71,7 +71,7 @@ public class CommonUtil {
                 if (returnType == List.class && node.isArray()) {
                     List<String> list = new ArrayList<>();
                     for (JsonNode idNode : node) {
-                        list.add(idNode.asText());
+                        list.add(idNode.asString());
                     }
                     return returnType.cast(list);
                 }
@@ -81,8 +81,8 @@ public class CommonUtil {
                     return returnType.cast(BigDecimal.valueOf(node.asDouble()));
                 } else if (returnType == Boolean.class && node.isBoolean()) {
                     return returnType.cast(node.asBoolean());
-                } else if (returnType == String.class && node.isTextual()) {
-                    return returnType.cast(node.asText());
+                } else if (returnType == String.class && node.isString()) {
+                    return returnType.cast(node.asString());
                 }
             }
             return null;

@@ -1,7 +1,5 @@
 #!/bin/sh
+set -eu
 
-if [[ -z "${JAVA_OPTS}" ]];then
-    export JAVA_OPTS="-Xmx256m -Xms256m"
-fi
-
-java ${JAVA_OPTS} -jar /opt/egov/egov-notification-push.jar
+# JAVA_OPTS contains whitespace-separated JVM options.
+exec java ${JAVA_OPTS:--Xmx256m -Xms256m} -jar /opt/egov/application.jar "$@"

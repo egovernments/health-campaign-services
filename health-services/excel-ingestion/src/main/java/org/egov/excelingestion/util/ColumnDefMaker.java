@@ -1,6 +1,6 @@
 package org.egov.excelingestion.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.egov.excelingestion.web.models.excel.ColumnDef;
 import org.egov.excelingestion.web.models.excel.ConditionalRequired;
 import org.egov.excelingestion.web.models.excel.MultiSelectDetails;
@@ -21,20 +21,20 @@ public class ColumnDefMaker {
      */
     public ColumnDef createColumnDefFromJson(JsonNode node, String type) {
         ColumnDef.ColumnDefBuilder builder = ColumnDef.builder()
-                .name(node.path("name").asText())
+                .name(node.path("name").asString())
                 .type(type)
-                .description(node.path("description").asText())
-                .colorHex(node.path("color").asText())
+                .description(node.path("description").asString())
+                .colorHex(node.path("color").asString())
                 .orderNumber(node.path("orderNumber").asInt(9999))
                 .freezeColumnIfFilled(node.path("freezeColumnIfFilled").asBoolean(false))
                 .hideColumn(node.path("hideColumn").asBoolean(false))
                 .required(node.path("isRequired").asBoolean(false))
-                .pattern(node.path("pattern").asText(null))
+                .pattern(node.path("pattern").asString(null))
                 .freezeColumn(node.path("freezeColumn").asBoolean(false))
                 .adjustHeight(node.path("adjustHeight").asBoolean(false))
                 .width(node.has("width") ? node.path("width").asInt() : 50)
                 .wrapText(node.path("wrapText").asBoolean(false))
-                .prefix(node.path("prefix").asText(null))
+                .prefix(node.path("prefix").asString(null))
                 .showInProcessed(node.path("showInProcessed").asBoolean(true))
                 .unFreezeColumnTillData(node.path("unFreezeColumnTillData").asBoolean(false))
                 .freezeTillData(node.path("freezeTillData").asBoolean(false));
@@ -66,7 +66,7 @@ public class ColumnDefMaker {
 
         // Extract custom error message if provided in MDMS schema
         if (node.has("errorMessage")) {
-            builder.errorMessage(node.path("errorMessage").asText());
+            builder.errorMessage(node.path("errorMessage").asString());
         }
 
         // Handle enum values - support both "enumValues" and "enum" properties
@@ -75,12 +75,12 @@ public class ColumnDefMaker {
             if (node.has("enumValues")) {
                 enumValues = new ArrayList<>();
                 for (JsonNode enumValue : node.path("enumValues")) {
-                    enumValues.add(enumValue.asText());
+                    enumValues.add(enumValue.asString());
                 }
             } else if (node.has("enum")) {
                 enumValues = new ArrayList<>();
                 List<String> finalEnumValues = enumValues;
-                node.path("enum").forEach(enumNode -> finalEnumValues.add(enumNode.asText()));
+                node.path("enum").forEach(enumNode -> finalEnumValues.add(enumNode.asString()));
             }
             if (enumValues != null) {
                 builder.enumValues(enumValues);
@@ -93,11 +93,11 @@ public class ColumnDefMaker {
             List<String> multiSelectEnumValues = new ArrayList<>();
             if (multiSelectNode.has("enumValues")) {
                 for (JsonNode enumValue : multiSelectNode.path("enumValues")) {
-                    multiSelectEnumValues.add(enumValue.asText());
+                    multiSelectEnumValues.add(enumValue.asString());
                 }
             } else if (multiSelectNode.has("enum")) {
                 List<String> finalMultiSelectEnumValues = multiSelectEnumValues;
-                multiSelectNode.path("enum").forEach(enumNode -> finalMultiSelectEnumValues.add(enumNode.asText()));
+                multiSelectNode.path("enum").forEach(enumNode -> finalMultiSelectEnumValues.add(enumNode.asString()));
             }
             MultiSelectDetails multiSelectDetails = MultiSelectDetails.builder()
                     .maxSelections(multiSelectNode.path("maxSelections").asInt(1))
@@ -111,9 +111,9 @@ public class ColumnDefMaker {
         if (node.has("requiredIf")) {
             JsonNode rif = node.get("requiredIf");
             List<String> vals = new ArrayList<>();
-            rif.path("values").forEach(v -> vals.add(v.asText()));
+            rif.path("values").forEach(v -> vals.add(v.asString()));
             builder.requiredIf(ConditionalRequired.builder()
-                    .column(rif.path("column").asText())
+                    .column(rif.path("column").asString())
                     .values(vals)
                     .build());
         }

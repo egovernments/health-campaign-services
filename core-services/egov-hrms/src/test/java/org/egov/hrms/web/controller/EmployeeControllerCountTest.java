@@ -1,7 +1,8 @@
 package org.egov.hrms.web.controller;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.egov.common.contract.request.RequestInfo;
 import org.egov.hrms.service.EmployeeService;
 import org.egov.hrms.web.validator.EmployeeValidator;
@@ -41,8 +42,8 @@ class EmployeeControllerCountTest {
 		EmployeeController controller = new EmployeeController();
 		validator = mock(EmployeeValidator.class);
 		employeeService = mock(EmployeeService.class);
-		ObjectMapper objectMapper = new ObjectMapper();
-		objectMapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+		ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2()
+				.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
 		ReflectionTestUtils.setField(controller, "validator", validator);
 		ReflectionTestUtils.setField(controller, "employeeService", employeeService);
 		ReflectionTestUtils.setField(controller, "objectMapper", objectMapper);

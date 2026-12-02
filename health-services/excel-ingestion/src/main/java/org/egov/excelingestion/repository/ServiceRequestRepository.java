@@ -1,7 +1,6 @@
 package org.egov.excelingestion.repository;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.excelingestion.config.ErrorConstants;
 import org.egov.excelingestion.exception.CustomExceptionHandler;
@@ -40,7 +39,6 @@ public class ServiceRequestRepository {
      * @throws RuntimeException with actual error message from the service
      */
     public Object fetchResult(StringBuilder uri, Object request) {
-        mapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
         Object response = null;
         try {
             response = restTemplate.postForObject(uri.toString(), request, Map.class);
@@ -64,7 +62,6 @@ public class ServiceRequestRepository {
      * is, so a value with &, # or + is neither cut off nor encoded twice.
      */
     public Object fetchResultFromUri(URI uri, Object request) {
-        mapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
         Object response = null;
         try {
             response = restTemplate.postForObject(uri, request, Map.class);
@@ -91,7 +88,6 @@ public class ServiceRequestRepository {
      */
     @SuppressWarnings("unchecked")
     public <T> T fetchResult(StringBuilder uri, Object request, Class<T> responseClass) {
-        mapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
         T response = null;
         try {
             response = restTemplate.postForObject(uri.toString(), request, responseClass);

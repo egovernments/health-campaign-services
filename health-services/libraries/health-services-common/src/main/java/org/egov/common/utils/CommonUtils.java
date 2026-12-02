@@ -21,8 +21,9 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.egov.common.contract.models.AuditDetails;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.contract.request.RequestInfo;
@@ -53,11 +54,13 @@ public class CommonUtils {
 
     private static final Map<Class<?>, Map<String, Method>> methodCache = new ConcurrentHashMap<>();
 
-    private static ObjectMapper objectMapper = new ObjectMapper();
+    private static ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     private CommonUtils() {
-        objectMapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                .setTimeZone(TimeZone.getTimeZone("UTC"));
+        objectMapper = objectMapper.rebuild()
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .defaultTimeZone(TimeZone.getTimeZone("UTC"))
+                .build();
     }
 
 
@@ -209,8 +212,8 @@ public class CommonUtils {
         ReflectionUtils.invokeMethod(setFieldMethod, finalObject, id);
 
         // If the object is an instance of URLParams, set common properties
-        if (obj instanceof URLParams) {
-            URLParams urlParamsObj = ((URLParams) obj);
+        if (obj instanceof URLParams params) {
+            URLParams urlParamsObj = params;
             URLParams finalUrlParamsObj = ((URLParams) finalObject);
             finalUrlParamsObj.setIncludeDeleted(urlParamsObj.getIncludeDeleted());
             finalUrlParamsObj.setTenantId(urlParamsObj.getTenantId());
@@ -512,7 +515,7 @@ public class CommonUtils {
                 if ("DELETE".equals(ReflectionUtils.invokeMethod(nameMethod, apiOperation))) {
                     ReflectionUtils.invokeMethod(setIsDeletedMethod, obj, true);
                 }
-            } catch (Exception exception) {
+            } catch (Exception unused1) {
                 // Do nothing; remove later
             }
             // Retrieve row version and update it
@@ -570,7 +573,7 @@ public class CommonUtils {
         return objList.stream().collect(Collectors.toMap(
                 obj -> (String) ReflectionUtils.invokeMethod(idMethod, obj),
                 obj -> obj,
-                (obj1, obj2) -> obj2
+                (unused2, obj2) -> obj2
         ));
     }
 
@@ -663,7 +666,7 @@ public class CommonUtils {
 
     public static <T> Predicate<T> lastChangedSince(Long lastChangedSince) {
         if (lastChangedSince == null)
-            return obj -> true;
+            return unused3 -> true;
         return obj -> {
             Method getAuditDetailsMethod = getMethod("getAuditDetails", obj.getClass());
             Object auditDetails = ReflectionUtils.invokeMethod(getAuditDetailsMethod, obj);
@@ -684,12 +687,12 @@ public class CommonUtils {
                 return Objects.equals(isDeleted, false);
             };
         }
-        return obj -> true;
+        return unused4 -> true;
     }
 
     public static <T> Predicate<T> havingTenantId(String tenantId) {
         if (tenantId == null)
-            return obj -> true;
+            return unused5 -> true;
         return obj -> {
             Method getTenantIdMethod = getMethod("getTenantId", obj.getClass());
             String actualTenantId  = (String) ReflectionUtils
@@ -759,7 +762,7 @@ public class CommonUtils {
             if (clientReferenceIdFieldValue != null) {
                 return "clientReferenceId";
             }
-        } catch (IllegalAccessException | NullPointerException e) {
+        } catch (IllegalAccessException | NullPointerException unused6) {
             return defaultVal;
         }
         return defaultVal;
@@ -771,7 +774,7 @@ public class CommonUtils {
         while (parentClass != null) {
             try {
                 return parentClass.getDeclaredField(fieldName);
-            } catch (NoSuchFieldException e) {
+            } catch (NoSuchFieldException unused7) {
                 // Field not found in this class, proceed to the parent class
                 parentClass = parentClass.getSuperclass();
             }
@@ -987,19 +990,19 @@ public class CommonUtils {
         Error.ErrorType errorType = Error.ErrorType.NON_RECOVERABLE;
         String errorCode = "INTERNAL_SERVER_ERROR";
         String errorMessage = exception.getMessage();
-        if (exception instanceof CustomException) {
-            errorCode = ((CustomException) exception).getCode();
+        if (exception instanceof CustomException customException1) {
+            errorCode = customException1.getCode();
             // in case further cases come up, we can add more cases in a set and check using contains.
-            if (exception instanceof CustomException
-                    && !("IDGEN_ERROR".equals(((CustomException) exception).getCode()))) {
+            if (exception instanceof CustomException customException
+                    && !("IDGEN_ERROR".equals(customException.getCode()))) {
                 errorType = Error.ErrorType.RECOVERABLE;
             } else {
                 errorType = Error.ErrorType.NON_RECOVERABLE;
             }
-        } else if (exception instanceof DataAccessException) {
+        } else if (exception instanceof DataAccessException accessException) {
             errorCode = "QUERY_EXECUTION_ERROR";
             errorType = Error.ErrorType.NON_RECOVERABLE;
-            Throwable rootCause = ((DataAccessException) exception).getMostSpecificCause();
+            Throwable rootCause = accessException.getMostSpecificCause();
             errorMessage = "Database query failed: " + (rootCause != null ? rootCause.getMessage() : exception.getMessage());
         }
         List<Error> errorList = new ArrayList<>();

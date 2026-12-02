@@ -10,7 +10,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
+import tools.jackson.databind.json.JsonMapper;
 import org.egov.web.notification.push.consumer.contract.PushNotificationRequest;
 import org.egov.web.notification.push.service.DeviceTokenService;
 import org.egov.web.notification.push.service.PushNotificationService;
@@ -23,8 +23,7 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -41,8 +40,7 @@ class PushNotificationListenerTest {
     private DeviceTokenService deviceTokenService;
 
     @Spy
-    private ObjectMapper objectMapper = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     @Test
     void processPushNotification_withDeviceTokens_sendsDirectly() {

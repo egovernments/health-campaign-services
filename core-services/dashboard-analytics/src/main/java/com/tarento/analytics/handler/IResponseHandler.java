@@ -5,10 +5,10 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import com.tarento.analytics.dto.AggregateDto;
 import com.tarento.analytics.dto.AggregateRequestDto;
@@ -135,8 +135,8 @@ public interface IResponseHandler {
 	default AggregateDto getAggregatedDto(JsonNode chartNode, List<Data> dataList, String visualizationCode) {
 		AggregateDto aggregateDto = new AggregateDto();
 		aggregateDto.setVisualizationCode(visualizationCode);
-		aggregateDto.setDrillDownChartId(chartNode.get(DRILL_CHART).asText());
-		ChartType chartType = ChartType.fromValue(chartNode.get(CHART_TYPE).asText());
+		aggregateDto.setDrillDownChartId(chartNode.get(DRILL_CHART).asString());
+		ChartType chartType = ChartType.fromValue(chartNode.get(CHART_TYPE).asString());
 		aggregateDto.setChartType(chartType);
 		aggregateDto.setData(dataList);
 		if (chartNode.has(STACK_BARS)) {
@@ -146,7 +146,7 @@ public interface IResponseHandler {
 			aggregateDto.setShowLabel(chartNode.get(SHOW_LABEL).asBoolean());
 		}
 		if(chartNode.has(PREDICTION_PATH)){
-			aggregateDto.setPredictionPath(chartNode.get(PREDICTION_PATH).asText());
+			aggregateDto.setPredictionPath(chartNode.get(PREDICTION_PATH).asString());
 		}
 		if (chartNode.has(HIDE_INSIGHTS)) {
 			aggregateDto.setHideInsights(chartNode.get(HIDE_INSIGHTS).asBoolean());
@@ -155,7 +155,7 @@ public interface IResponseHandler {
 			aggregateDto.setHideHeaderDenomination(chartNode.get(HIDE_HEADER_DENOMINATION).asBoolean());
 		}
 		if (chartNode.has(PLOT_LABEL)) {
-			aggregateDto.setPlotLabel(chartNode.get(PLOT_LABEL).asText());
+			aggregateDto.setPlotLabel(chartNode.get(PLOT_LABEL).asString());
 		}
 		if (chartNode.has(SHOW_FOOTER)){
 			aggregateDto.setShowFooter(chartNode.get(SHOW_FOOTER).asBoolean());
@@ -164,7 +164,7 @@ public interface IResponseHandler {
 			aggregateDto.setFilter((ArrayNode) chartNode.get(FILTER_KEYS));
 
 		if(chartNode.has(TARGET_LINE_CHART)){
-			aggregateDto.setTargetLineChart(chartNode.get(TARGET_LINE_CHART).asText());
+			aggregateDto.setTargetLineChart(chartNode.get(TARGET_LINE_CHART).asString());
 		}
 		return aggregateDto;
 	}
@@ -189,7 +189,7 @@ public interface IResponseHandler {
 				data.getPlots().add(new Plot(newfield, fieldValue, "percentage"));
 
 			}
-		} catch (Exception e) {
+		} catch (Exception unused1) {
 			data.getPlots().add(new Plot(newfield, 0.0, "percentage"));
 		}
 
@@ -238,7 +238,7 @@ public interface IResponseHandler {
 				.collect(Collectors.toMap(
 						Plot::getName,
 						plot -> plot,
-						(u,v) -> { throw new IllegalStateException(String.format("Duplicate key %s", u)); },
+						(u,unused2) -> { throw new IllegalStateException(String.format("Duplicate key %s", u)); },
 						LinkedHashMap::new
 				));
 
@@ -249,7 +249,7 @@ public interface IResponseHandler {
 
 
 		for(String plKey:allKeysMinusDataKeys){
-			sortedMap.put(plKey, new Plot(plKey, new Double("0"), symbol));
+			sortedMap.put(plKey, new Plot(plKey, Double.valueOf("0"), symbol));
 			if(isCumulative){
 				List<String> keys = sortedMap.keySet().stream().collect(Collectors.toList());
 				int index = keys.indexOf(plKey);

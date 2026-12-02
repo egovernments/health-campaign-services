@@ -8,7 +8,7 @@ import org.egov.inbox.web.model.InboxRequest;
 import org.egov.inbox.web.model.InboxResponse;
 import org.egov.inbox.web.model.V2.SearchRequest;
 import org.egov.inbox.web.model.V2.SearchResponse;
-import org.egov.tracer.config.TracerConfiguration;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
@@ -25,7 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 @RestController
 @RequestMapping("/v2")
 @Slf4j
-@Import({TracerConfiguration.class, MultiStateInstanceUtil.class})
+@Import({Boot4TracerConfiguration.class, MultiStateInstanceUtil.class})
 public class InboxV2Controller {
 
     @Autowired

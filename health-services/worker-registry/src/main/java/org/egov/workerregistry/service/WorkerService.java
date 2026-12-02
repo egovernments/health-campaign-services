@@ -135,7 +135,7 @@ public class WorkerService {
             List<Worker> existing = workerRepository.find(search);
             List<Worker> decryptedExisting = workerEncryptionService.decrypt(existing, WorkerRegistryConstants.DECRYPT_WORKER, request.getRequestInfo());
             decryptedExisting.forEach(w -> existingMap.put(w.getId(), w));
-        } catch (InvalidTenantIdException e) {
+        } catch (InvalidTenantIdException unused1) {
             throw new CustomException(WorkerRegistryConstants.INVALID_TENANT_EXCEPTION, WorkerRegistryConstants.MSG_TENANT_ID_NOT_VALID);
         }
         validWorkers.forEach(w -> {
@@ -202,7 +202,7 @@ public class WorkerService {
                         ));
                 workerIds = workerIdIndividualIdsMap.keySet().stream().toList();
                 if (CollectionUtils.isEmpty(workerIds)) return Collections.emptyList();
-            } catch (InvalidTenantIdException e) {
+            } catch (InvalidTenantIdException unused2) {
                 throw new CustomException(WorkerRegistryConstants.INVALID_TENANT_EXCEPTION, WorkerRegistryConstants.MSG_TENANT_ID_NOT_VALID);
             }
             if (CollectionUtils.isEmpty(request.getWorkerSearch().getId())) {
@@ -213,7 +213,7 @@ public class WorkerService {
         List<Worker> workers;
         try {
             workers = workerRepository.find(request.getWorkerSearch());
-        } catch (InvalidTenantIdException e) {
+        } catch (InvalidTenantIdException unused3) {
             throw new CustomException("INVALID_TENANT_EXCEPTION", "The tenant id is not valid");
         }
 
@@ -229,7 +229,7 @@ public class WorkerService {
                                         Collectors.toList()
                                 )
                         ));
-            } catch (InvalidTenantIdException e) {
+            } catch (InvalidTenantIdException unused4) {
                 throw new CustomException(WorkerRegistryConstants.INVALID_TENANT_EXCEPTION, WorkerRegistryConstants.MSG_TENANT_ID_NOT_VALID);
             }
         }
@@ -305,7 +305,7 @@ public class WorkerService {
                 log.info("Worker {} already has {} set, skipping update", workerId, event.getType());
             }
 
-        } catch (InvalidTenantIdException e) {
+        } catch (InvalidTenantIdException unused5) {
             throw new CustomException(WorkerRegistryConstants.INVALID_TENANT_ID_EXCEPTION, WorkerRegistryConstants.MSG_INVALID_TENANT_ID_PREFIX + tenantId);
         }
     }

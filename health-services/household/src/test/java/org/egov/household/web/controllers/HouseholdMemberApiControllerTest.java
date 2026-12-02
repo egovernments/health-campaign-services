@@ -1,6 +1,6 @@
 package org.egov.household.web.controllers;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.helper.RequestInfoTestBuilder;
 import org.egov.common.models.core.SearchResponse;
 import org.egov.common.models.household.HouseholdMember;
@@ -17,10 +17,10 @@ import org.egov.common.models.household.HouseholdMemberSearchRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Collections;
@@ -47,19 +47,19 @@ class HouseholdMemberApiControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @MockBean
+    @MockitoBean
     private HouseholdService householdService;
 
-    @MockBean
+    @MockitoBean
     private HouseholdMemberService householdMemberService;
 
-    @MockBean
+    @MockitoBean
     private Producer producer;
 
-    @MockBean
+    @MockitoBean
     private HouseholdConfiguration householdConfiguration;
 
-    @MockBean
+    @MockitoBean
     private HouseholdMemberConfiguration householdMemberConfiguration;
 
     @Test

@@ -11,7 +11,7 @@ import lombok.Setter;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.List;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import org.egov.common.contract.models.AuditDetails;
 import jakarta.validation.constraints.NotNull;

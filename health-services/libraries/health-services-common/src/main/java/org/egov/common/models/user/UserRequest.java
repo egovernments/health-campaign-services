@@ -15,7 +15,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
-import org.hibernate.validator.constraints.Email;
+import jakarta.validation.constraints.Email;
 
 @Setter
 @Getter
@@ -218,7 +218,7 @@ public class UserRequest {
         try {
             if (this.bloodGroup != null)
                 bloodGroup = BloodGroup.valueOf(this.bloodGroup.toUpperCase());
-        } catch (Exception e) {
+        } catch (Exception unused1) {
             bloodGroup = BloodGroup.fromValue(this.bloodGroup);
         }
         return User.builder()

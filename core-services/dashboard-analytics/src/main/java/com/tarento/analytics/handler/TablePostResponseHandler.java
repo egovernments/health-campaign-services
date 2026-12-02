@@ -1,7 +1,7 @@
 package com.tarento.analytics.handler;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.constant.Constants;
 import com.tarento.analytics.org.service.MdmsService;
 import org.slf4j.Logger;
@@ -36,9 +36,9 @@ public class TablePostResponseHandler implements IPostResponseHandler {
             List<JsonNode> nodes = responseNode.findValues(Constants.MDMSKeys.KEY);
             Set<String> values = new HashSet();
             nodes.forEach(node -> {
-                if(!values.contains(node.asText()))
-                    replaceField(responseNode, Constants.MDMSKeys.KEY, node.asText(),mdmsService.getDDRNameByCode(node.asText()));
-                values.add(node.asText());
+                if(!values.contains(node.asString()))
+                    replaceField(responseNode, Constants.MDMSKeys.KEY, node.asString(),mdmsService.getDDRNameByCode(node.asString()));
+                values.add(node.asString());
 
             });
             logger.info("post response handling(DDR values) "+responseNode);
@@ -51,10 +51,10 @@ public class TablePostResponseHandler implements IPostResponseHandler {
 
 
     public static void replaceField(ObjectNode parent, String fieldName, String oldValue, String newValue) {
-        if (parent.has(fieldName) && parent.get(fieldName).asText().equalsIgnoreCase(oldValue)) {
+        if (parent.has(fieldName) && parent.get(fieldName).asString().equalsIgnoreCase(oldValue)) {
             parent.put(fieldName, newValue);
         }
-        parent.fields().forEachRemaining(entry -> {
+        parent.properties().iterator().forEachRemaining(entry -> {
             JsonNode entryValue = entry.getValue();
             if (entryValue.isArray()) {
                 for (int i = 0; i < entryValue.size(); i++) {

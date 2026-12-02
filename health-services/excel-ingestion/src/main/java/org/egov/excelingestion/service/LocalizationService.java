@@ -45,7 +45,7 @@ public class LocalizationService {
     public Map<String, String> getLocalizedMessages(String tenantId, String module, String locale, RequestInfo requestInfo) {
         return executeWithRetry("Localization service call for tenantId: " + tenantId + ", module: " + module + ", locale: " + locale, () -> {
             // Build URL with query params
-            String url = UriComponentsBuilder.fromHttpUrl(localizationHost + localizationSearchPath)
+            String url = UriComponentsBuilder.fromUriString(localizationHost + localizationSearchPath)
                     .queryParam("tenantId", tenantId)
                     .queryParam("module", module)
                     .queryParam("locale", locale)

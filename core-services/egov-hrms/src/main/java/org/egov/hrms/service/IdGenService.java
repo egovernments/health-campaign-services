@@ -19,8 +19,8 @@ import org.egov.tracer.model.CustomException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -69,7 +69,7 @@ public class IdGenService {
 	 */
 	public IdGenerationResponse getId(RequestInfo requestInfo, String tenantId, Integer count, String name, String format) {
 		StringBuilder uri = new StringBuilder();
-		ObjectMapper mapper = new ObjectMapper();
+		ObjectMapper mapper = JsonMapper.builder().configureForJackson2().build();
 		uri.append(properties.getIdGenHost()).append(properties.getIdGenEndpoint());
 		List<IdRequest> reqList = new ArrayList<>();
 		for (int i = 0; i < count; i++) {

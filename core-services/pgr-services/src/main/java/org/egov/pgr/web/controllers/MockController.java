@@ -1,7 +1,7 @@
 package org.egov.pgr.web.controllers;
 
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.pgr.util.HRMSUtil;
 import org.egov.pgr.web.models.RequestInfoWrapper;
@@ -61,7 +61,7 @@ public class MockController {
             log.info("mock file: {}", mockDataFile);
             String res = new String(mockDataFile.readAllBytes(), StandardCharsets.UTF_8);
             return new ResponseEntity<>(res, HttpStatus.OK);
-        } catch (Exception e) {
+        } catch (Exception unused1) {
             throw new CustomException("FILEPATH_ERROR", "Failed to read file for mock data");
         }finally {
             mockDataFile.close();
@@ -79,12 +79,12 @@ public class MockController {
             log.info("mock file: {}", mockDataFile);
             String res = new String(mockDataFile.readAllBytes(), StandardCharsets.UTF_8);
             return new ResponseEntity<>(res, HttpStatus.OK);
-        } catch (Exception e) {
+        } catch (Exception unused2) {
             throw new CustomException("FILEPATH_ERROR", "Failed to read file for mock data");
         }finally {
             try {
                 mockDataFile.close();
-            } catch (IOException e) {
+            } catch (IOException unused3) {
                 log.error("Error while closing mock data file");
             }
         }
@@ -100,7 +100,7 @@ public class MockController {
             log.info("mock file: {}", mockDataFile);
             String res = new String(mockDataFile.readAllBytes(), StandardCharsets.UTF_8);
             return new ResponseEntity<>(res, HttpStatus.OK);
-        } catch (Exception e) {
+        } catch (Exception unused4) {
             throw new CustomException("FILEPATH_ERROR", "Failed to read file for mock data");
         }finally {
             mockDataFile.close();

@@ -1,7 +1,7 @@
 package org.egov.project.repository.rowmapper;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.contract.models.AuditDetails;
 import org.egov.common.models.project.Project;
 import org.egov.tracer.model.CustomException;
@@ -9,8 +9,8 @@ import org.postgresql.util.PGobject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
 
-import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
@@ -56,7 +56,7 @@ public class ProjectDateCascadeRowMapper implements RowMapper<Project> {
             if (obj != null) {
                 additionalDetails = objectMapper.readTree(obj.getValue());
             }
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new CustomException("PARSING ERROR", "Failed to parse additionalDetail object");
         }
         if (additionalDetails == null || additionalDetails.isEmpty())

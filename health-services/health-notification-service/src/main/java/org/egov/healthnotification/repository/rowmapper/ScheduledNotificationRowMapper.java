@@ -1,7 +1,8 @@
 package org.egov.healthnotification.repository.rowmapper;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.contract.models.AuditDetails;
 import org.egov.healthnotification.Constants;
@@ -27,7 +28,7 @@ import java.util.Map;
 @Slf4j
 public class ScheduledNotificationRowMapper implements RowMapper<ScheduledNotification> {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     @Override
     public ScheduledNotification mapRow(ResultSet rs, int rowNum) throws SQLException {

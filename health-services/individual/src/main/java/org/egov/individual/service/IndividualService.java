@@ -378,7 +378,7 @@ public class IndividualService {
 
             try {
                 searchResponse = individualRepository.findById(tenantId ,ids, idFieldName, includeDeleted);
-            } catch (InvalidTenantIdException e) {
+            } catch (InvalidTenantIdException unused1) {
                 throw new CustomException(INVALID_TENANT_ID, INVALID_TENANT_ID_MSG);
             }
 
@@ -433,7 +433,7 @@ public class IndividualService {
 
     private Predicate<Individual> havingBoundaryCode(String boundaryCode, String wardCode) {
         if (boundaryCode == null && wardCode == null) {
-            return individual -> true;
+            return unused2 -> true;
         }
 
         if (StringUtils.isNotBlank(wardCode)) {

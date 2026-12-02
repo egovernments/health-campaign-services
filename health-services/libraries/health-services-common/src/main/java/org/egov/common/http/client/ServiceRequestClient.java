@@ -1,7 +1,6 @@
 package org.egov.common.http.client;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.tracer.model.CustomException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,8 +39,6 @@ public class ServiceRequestClient {
      * @throws CustomException If an error occurs during the service request.
      */
     public <T> T fetchResult(StringBuilder uri, Object request, Class<T> clazz) {
-        // Configure the ObjectMapper to ignore empty beans during serialization
-        objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
         T response;
         try {
             // Perform HTTP POST request and receive the response

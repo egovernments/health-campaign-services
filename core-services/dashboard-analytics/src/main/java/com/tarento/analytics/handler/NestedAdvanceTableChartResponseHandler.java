@@ -1,10 +1,10 @@
 package com.tarento.analytics.handler;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.AggregateDto;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.Data;
@@ -145,7 +145,7 @@ public class NestedAdvanceTableChartResponseHandler implements IResponseHandler 
                 rows.forEach(r -> {
                     List<Plot> newPlots = new ArrayList<>();
                     orderColumns.forEach(col -> {
-                        String colName = col.asText();
+                        String colName = col.asString();
                         r.getPlots().stream()
                                 .filter(p -> p.getName().equals(colName))
                                 .findFirst()
@@ -159,7 +159,7 @@ public class NestedAdvanceTableChartResponseHandler implements IResponseHandler 
         }
 
         if (chartNode.has("sort")) {
-            rows = sortingHelper.tableSort(rows, chartNode.get("sort").asText());
+            rows = sortingHelper.tableSort(rows, chartNode.get("sort").asString());
         }
 
         AggregateDto dto = getAggregatedDto(chartNode, rows, requestDto.getVisualizationCode());
@@ -381,11 +381,11 @@ public class NestedAdvanceTableChartResponseHandler implements IResponseHandler 
 
     private String bucketKey(JsonNode bucket) {
         JsonNode keyAsString = bucket.get(KEY_AS_STRING);
-        if (keyAsString != null && !keyAsString.asText().isEmpty()) {
-            return keyAsString.asText();
+        if (keyAsString != null && !keyAsString.asString().isEmpty()) {
+            return keyAsString.asString();
         }
         JsonNode key = bucket.get(KEY);
-        return key == null ? "" : key.asText();
+        return key == null ? "" : key.asString();
     }
 
     /**
@@ -408,11 +408,11 @@ public class NestedAdvanceTableChartResponseHandler implements IResponseHandler 
 
         if (buckets.isObject()) {
             List<JsonNode> out = new ArrayList<>();
-            Iterator<Map.Entry<String, JsonNode>> it = buckets.fields();
+            Iterator<Map.Entry<String, JsonNode>> it = buckets.properties().iterator();
             while (it.hasNext()) {
                 Map.Entry<String, JsonNode> e = it.next();
                 if (e.getValue() != null && e.getValue().isObject()) {
-                    ObjectNode copy = e.getValue().deepCopy();
+                    ObjectNode copy = (ObjectNode) e.getValue().deepCopy();
                     if (!copy.has(KEY)) {
                         copy.put(KEY, e.getKey());
                     }
@@ -462,15 +462,15 @@ public class NestedAdvanceTableChartResponseHandler implements IResponseHandler 
         List<LevelSpec> out = new ArrayList<>();
         for (JsonNode n : hierarchy) {
             if (n == null) continue;
-            if (n.isTextual()) {
-                String v = n.asText();
+            if (n.isString()) {
+                String v = n.asString();
                 if (StringUtils.isBlank(v)) continue;
                 out.add(new LevelSpec(v, v));
                 continue;
             }
             if (n.isObject()) {
-                String aggName = n.has(H_AGG_NAME) ? n.get(H_AGG_NAME).asText() : null;
-                String plotName = n.has(H_PLOT_NAME) ? n.get(H_PLOT_NAME).asText() : null;
+                String aggName = n.has(H_AGG_NAME) ? n.get(H_AGG_NAME).asString() : null;
+                String plotName = n.has(H_PLOT_NAME) ? n.get(H_PLOT_NAME).asString() : null;
                 if (StringUtils.isBlank(aggName) || StringUtils.isBlank(plotName)) continue;
                 out.add(new LevelSpec(aggName, plotName));
             }
@@ -485,10 +485,10 @@ public class NestedAdvanceTableChartResponseHandler implements IResponseHandler 
         List<MetricSpec> out = new ArrayList<>();
         for (JsonNode n : metricPathsNode) {
             if (!n.isObject()) continue;
-            String name = n.has(M_NAME) ? n.get(M_NAME).asText() : null;
-            String path = n.has(M_PATH) ? n.get(M_PATH).asText() : null;
-            String valueType = n.has(M_VALUE_TYPE) ? n.get(M_VALUE_TYPE).asText() : "number";
-            String fromAgg = n.has(M_FROM_AGG) ? n.get(M_FROM_AGG).asText() : null;
+            String name = n.has(M_NAME) ? n.get(M_NAME).asString() : null;
+            String path = n.has(M_PATH) ? n.get(M_PATH).asString() : null;
+            String valueType = n.has(M_VALUE_TYPE) ? n.get(M_VALUE_TYPE).asString() : "number";
+            String fromAgg = n.has(M_FROM_AGG) ? n.get(M_FROM_AGG).asString() : null;
             if (StringUtils.isBlank(name) || StringUtils.isBlank(path)) continue;
             out.add(new MetricSpec(name, path, valueType, fromAgg));
         }
@@ -523,7 +523,7 @@ public class NestedAdvanceTableChartResponseHandler implements IResponseHandler 
         if (node == null || !node.isArray()) return Collections.emptyList();
         List<String> out = new ArrayList<>();
         node.forEach(n -> {
-            if (n != null && n.isTextual() && StringUtils.isNotBlank(n.asText())) out.add(n.asText());
+            if (n != null && n.isString() && StringUtils.isNotBlank(n.asString())) out.add(n.asString());
         });
         return out;
     }

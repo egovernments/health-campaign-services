@@ -1,6 +1,7 @@
 package org.egov.excelingestion.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -92,7 +93,7 @@ class ImmutableJoinServiceTest {
         @BeforeEach
         void setUp() throws Exception {
             service = new ImmutableJoinService(generatedFileRepository, fileStoreService, excelUtil,
-                    schemaColumnDefUtil, new ObjectMapper(), new CustomExceptionHandler(), config,
+                    schemaColumnDefUtil, JsonMapper.builder().configureForJackson2().build(), new CustomExceptionHandler(), config,
                     campaignService);
 
             uploadedWorkbook = new XSSFWorkbook();
@@ -1420,7 +1421,7 @@ class ImmutableJoinServiceTest {
             when(campaignService.searchCampaignById(anyString(), anyString(), any()))
                     .thenReturn(CampaignSearchResponse.CampaignDetail.builder().id(REF).tenantId(TENANT).build());
             join = new ImmutableJoinService(repo, fileStore, excelUtil, schemaColumnDefUtil,
-                    new ObjectMapper(), exceptionHandler, config, campaignService);
+                    JsonMapper.builder().configureForJackson2().build(), exceptionHandler, config, campaignService);
         }
 
         // Schema: name (freezeColumn), village (freezeTillData), phone (freezeColumnIfFilled),
@@ -1498,7 +1499,7 @@ class ImmutableJoinServiceTest {
 
         private Map<String, Map<String, Object>> sheetSchemaMap() throws Exception {
             Map<String, Map<String, Object>> m = new HashMap<>();
-            m.put(SHEET, new ObjectMapper().readValue(schemaJson(), Map.class));
+            m.put(SHEET, JsonMapper.builder().configureForJackson2().build().readValue(schemaJson(), Map.class));
             return m;
         }
 

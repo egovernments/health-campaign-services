@@ -14,10 +14,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.StockSummaryRequest;
 
 /**
@@ -164,7 +164,7 @@ public class StockSummaryAggregation {
 		int productLimit = request.resolvedProductLimit();
 		requireWithinBucketBudget(facilityLimit, productLimit);
 
-		ObjectNode aggs = queryRoot.with("aggs");
+		ObjectNode aggs = queryRoot.withObjectProperty("aggs");
 		aggs.set(AGG_BY_FACILITY, groupingFor(FIELD_FACILITY, facilityLimit, productLimit));
 		aggs.set(AGG_BY_TRANSACTING_FACILITY, groupingFor(FIELD_TRANSACTING_FACILITY, facilityLimit, productLimit));
 		// Facility links, read over facility pairs rather than documents, so the walk is bounded by
@@ -193,43 +193,43 @@ public class StockSummaryAggregation {
 
 	private ObjectNode groupingFor(String groupField, int facilityLimit, int productLimit) {
 		ObjectNode grouping = MAPPER.createObjectNode();
-		ObjectNode terms = grouping.with("terms");
+		ObjectNode terms = grouping.withObjectProperty("terms");
 		terms.put("field", groupField);
 		terms.put("size", facilityLimit);
 
-		ObjectNode byProduct = grouping.with("aggs").with(AGG_BY_PRODUCT);
-		ObjectNode productTerms = byProduct.with("terms");
+		ObjectNode byProduct = grouping.withObjectProperty("aggs").withObjectProperty(AGG_BY_PRODUCT);
+		ObjectNode productTerms = byProduct.withObjectProperty("terms");
 		productTerms.put("field", FIELD_PRODUCT);
 		productTerms.put("size", productLimit);
 
-		ObjectNode measures = byProduct.with("aggs");
+		ObjectNode measures = byProduct.withObjectProperty("aggs");
 		for (Rule rule : RULES) {
 			if (!rule.groupField.equals(groupField)) {
 				continue;
 			}
-			ObjectNode measure = measures.with(rule.name);
+			ObjectNode measure = measures.withObjectProperty(rule.name);
 			measure.set("filter", filterFor(rule));
-			measure.with("aggs").with(AGG_QUANTITY).with("sum").put("field", FIELD_QUANTITY);
+			measure.withObjectProperty("aggs").withObjectProperty(AGG_QUANTITY).withObjectProperty("sum").put("field", FIELD_QUANTITY);
 		}
 		return grouping;
 	}
 
 	private ObjectNode filterFor(Rule rule) {
 		ObjectNode filter = MAPPER.createObjectNode();
-		ArrayNode must = (ArrayNode) filter.with("bool").withArray("must");
+		ArrayNode must = (ArrayNode) filter.withObjectProperty("bool").withArray("must");
 
 		ObjectNode entry = MAPPER.createObjectNode();
-		entry.with("term").put(FIELD_ENTRY_TYPE, rule.entryType);
+		entry.withObjectProperty("term").put(FIELD_ENTRY_TYPE, rule.entryType);
 		must.add(entry);
 
 		ObjectNode status = MAPPER.createObjectNode();
-		ArrayNode statusValues = (ArrayNode) status.with("terms").withArray(FIELD_STATUS);
+		ArrayNode statusValues = (ArrayNode) status.withObjectProperty("terms").withArray(FIELD_STATUS);
 		rule.statuses.forEach(statusValues::add);
 		must.add(status);
 
 		if (rule.eventType != null) {
 			ObjectNode event = MAPPER.createObjectNode();
-			event.with("term").put(FIELD_EVENT_TYPE, rule.eventType);
+			event.withObjectProperty("term").put(FIELD_EVENT_TYPE, rule.eventType);
 			must.add(event);
 		}
 		return filter;
@@ -346,7 +346,7 @@ public class StockSummaryAggregation {
 
 	private void accumulate(JsonNode grouping, Map<String, Map<Measure, Long>> totals, ReadSignals signals) {
 		for (JsonNode facilityBucket : grouping.path(BUCKETS)) {
-			String facilityId = facilityBucket.path(KEY).asText();
+			String facilityId = facilityBucket.path(KEY).asString();
 			if (facilityId.isEmpty()) {
 				continue;
 			}
@@ -355,7 +355,7 @@ public class StockSummaryAggregation {
 				signals.productsDropped = true;
 			}
 			for (JsonNode productBucket : facilityBucket.path(AGG_BY_PRODUCT).path(BUCKETS)) {
-				String productVariantId = productBucket.path(KEY).asText();
+				String productVariantId = productBucket.path(KEY).asString();
 				if (productVariantId.isEmpty()) {
 					continue;
 				}

@@ -1,7 +1,7 @@
 package org.egov.healthnotification.consumer;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.egov.common.models.stock.Stock;
@@ -84,7 +84,7 @@ public class NotificationConsumer {
 
             for (JsonNode record : records) {
                 try {
-                    String schema = record.path("additionalFields").path(Constants.ADDITIONAL_FIELD_SCHEMA).asText("");
+                    String schema = record.path("additionalFields").path(Constants.ADDITIONAL_FIELD_SCHEMA).asString("");
 
                     List<NotificationEvent> events = routeBySchema(record, schema, topic);
                     if (events != null && !events.isEmpty()) {
@@ -93,7 +93,7 @@ public class NotificationConsumer {
                     }
                 } catch (Exception e) {
                     failureCount++;
-                    String recordId = record.path("id").asText("unknown");
+                    String recordId = record.path("id").asString("unknown");
                     log.error("Failed to process record id={} from topic={}: {}",
                             recordId, topic, e.getMessage(), e);
                 }

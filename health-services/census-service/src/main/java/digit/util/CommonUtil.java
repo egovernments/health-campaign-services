@@ -1,8 +1,8 @@
 package digit.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.NullNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.NullNode;
+import tools.jackson.databind.node.ObjectNode;
 import digit.web.models.CensusSearchCriteria;
 import digit.web.models.CensusSearchRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -54,7 +54,7 @@ public class CommonUtil {
             // Convert updated ObjectNode back to a Map and set it in 'additionalDetails'
             return objectMapper.convertValue(objectNode, Map.class);
 
-        } catch (Exception e) {
+        } catch (Exception unused1) {
             throw new CustomException(ERROR_WHILE_UPDATING_ADDITIONAL_DETAILS_CODE, ERROR_WHILE_UPDATING_ADDITIONAL_DETAILS_MESSAGE);
         }
     }

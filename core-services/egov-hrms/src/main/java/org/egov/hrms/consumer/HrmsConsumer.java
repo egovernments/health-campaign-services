@@ -1,6 +1,6 @@
 package org.egov.hrms.consumer;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.hrms.config.PropertiesManager;
 import org.egov.hrms.producer.HRMSProducer;

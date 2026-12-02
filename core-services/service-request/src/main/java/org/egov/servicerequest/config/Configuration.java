@@ -1,25 +1,25 @@
 package org.egov.servicerequest.config;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.DeserializationFeature;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.egov.tracer.config.TracerConfiguration;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 
 import jakarta.annotation.PostConstruct;
 import java.util.TimeZone;
 
 @org.springframework.context.annotation.Configuration
 @Data
-@Import({TracerConfiguration.class})
+@Import({Boot4TracerConfiguration.class})
 @NoArgsConstructor
 @AllArgsConstructor
 @Setter
@@ -34,13 +34,14 @@ public class Configuration {
     }
 
     @Bean
-    @Autowired
-    public MappingJackson2HttpMessageConverter jacksonConverter(ObjectMapper objectMapper) {
-        MappingJackson2HttpMessageConverter converter = new MappingJackson2HttpMessageConverter();
-        objectMapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-        objectMapper.setTimeZone(TimeZone.getTimeZone(timeZone));
-        converter.setObjectMapper(objectMapper);
-        return converter;
+    public JsonMapperBuilderCustomizer serviceRequestJsonMapperCustomizer() {
+        return builder -> builder.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .defaultTimeZone(TimeZone.getTimeZone(timeZone));
+    }
+
+    @Bean
+    public JacksonJsonHttpMessageConverter jacksonConverter(JsonMapper objectMapper) {
+        return new JacksonJsonHttpMessageConverter(objectMapper);
     }
 
     // Pagination

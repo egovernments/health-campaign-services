@@ -11,8 +11,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -386,7 +387,7 @@ public class ProjectValidator {
 
     private void validateAttendanceSessionAgainstMDMS(ProjectRequest projectRequest, Map<String, String> errorMap, String tenantId) {
         String rootTenantId = tenantId.split("\\.")[0];
-        ObjectMapper objectMapper = new ObjectMapper();
+        ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
         String numberOfSessions = null;
 
         //Get MDMS data using create project request and tenantId
@@ -408,8 +409,8 @@ public class ProjectValidator {
                 additionalDetails = objectMapper.readTree(additionalDetailsStr);
 
                 JsonNode numberOfSessionsNode = additionalDetails.get("numberOfSessions");
-                if (numberOfSessionsNode != null && numberOfSessionsNode.isTextual()) {
-                    numberOfSessions = numberOfSessionsNode.asText();
+                if (numberOfSessionsNode != null && numberOfSessionsNode.isString()) {
+                    numberOfSessions = numberOfSessionsNode.asString();
                     log.info("Number of sessions: " + numberOfSessions);
                 } else {
                     log.info("numberOfSessions field not found in project's additonal Details");

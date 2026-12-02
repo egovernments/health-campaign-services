@@ -3,8 +3,8 @@ package org.egov.stock.repository.rowmapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.egov.common.contract.models.AuditDetails;
 import org.egov.common.models.core.AdditionalFields;
 import org.egov.common.models.stock.ReferenceIdType;
@@ -12,13 +12,15 @@ import org.egov.common.models.stock.SenderReceiverType;
 import org.egov.common.models.stock.Stock;
 import org.egov.common.models.stock.TransactionReason;
 import org.egov.common.models.stock.TransactionType;
+import tools.jackson.core.JacksonException;
+
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
 
 @Component
 public class StockRowMapper implements RowMapper<Stock> {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     @Override
     public Stock mapRow(ResultSet resultSet, int i) throws SQLException {
@@ -63,7 +65,7 @@ public class StockRowMapper implements RowMapper<Stock> {
                     .dateOfEntry(dateOfEntry)
                     .campaignNumber(resultSet.getString("campaignNumber"))
                     .build();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new SQLException(e);
         }
     }

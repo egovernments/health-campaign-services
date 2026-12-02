@@ -6,8 +6,8 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.tarento.analytics.helper.ActionsHelper;
 import com.tarento.analytics.helper.ComputedFieldFactory;
 import com.tarento.analytics.helper.IComputedField;
@@ -19,9 +19,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.constant.Constants;
 import com.tarento.analytics.dto.AggregateDto;
 import com.tarento.analytics.dto.AggregateRequestDto;
@@ -58,12 +58,12 @@ public class LineChartResponseHandler implements IResponseHandler {
         JsonNode aggregationNode = aggregations.get(AGGREGATIONS);
         JsonNode chartNode = requestDto.getChartNode();
         boolean isRequestInterval = null == requestDto.getRequestDate() ? false : requestDto.getRequestDate().getInterval()!=null && !requestDto.getRequestDate().getInterval().isEmpty();
-        String interval = isRequestInterval ? requestDto.getRequestDate().getInterval(): chartNode.get(Constants.JsonPaths.INTERVAL).asText();
+        String interval = isRequestInterval ? requestDto.getRequestDate().getInterval(): chartNode.get(Constants.JsonPaths.INTERVAL).asString();
         if(interval == null || interval.isEmpty()){
             throw new RuntimeException("Interval must have value from config or request");
         }
 
-        String symbol = chartNode.get(IResponseHandler.VALUE_TYPE).asText();
+        String symbol = chartNode.get(IResponseHandler.VALUE_TYPE).asString();
         String symbolFromPathDataTypeMap = symbol;
         ArrayNode aggrsPaths = (ArrayNode) chartNode.get(IResponseHandler.AGGS_PATH);
         ArrayNode pathDataTypeMap = (ArrayNode) chartNode.get(TYPE_MAPPING);
@@ -82,7 +82,7 @@ public class LineChartResponseHandler implements IResponseHandler {
         Long cappedTargetValue;
         boolean executeComputedFields = computedFields !=null && computedFields.isArray();
         boolean isPredictionEnabled = predictionPath!=null;
-        String action = chartNode.get(ACTION).asText();
+        String action = chartNode.get(ACTION).asString();
         Double divisorValues = 1.0;
         boolean showPercentageValue = chartNode.has(SHOW_PERCENTAGE_VALUE) ? chartNode.get(SHOW_PERCENTAGE_VALUE).asBoolean() : false;
         boolean appendDistributionPlot = chartNode.has(APPEND_DISTRIBUTION_PLOT) ? chartNode.get(APPEND_DISTRIBUTION_PLOT).asBoolean() : false;
@@ -90,29 +90,29 @@ public class LineChartResponseHandler implements IResponseHandler {
             List<JsonNode> aggrNodes = aggregationNode.findValues(CHART_SPECIFIC);
             startDate = (aggrNodes.get(0).findValues(START_DATE).get(0).findValues("key").get(0).asLong()/86400000)*86400000;
             endDate = (aggrNodes.get(0).findValues(END_DATE).get(0).findValues("key").get(0).asLong()/86400000)*86400000;
-            cappedTargetValue = (aggrNodes.get(0).findValues(cappedTarget.asText()).get(0).findValues("value").get(0).asLong());
+            cappedTargetValue = (aggrNodes.get(0).findValues(cappedTarget.asString()).get(0).findValues("value").get(0).asLong());
             interval=Constants.Interval.day.toString();
             addTargetDates(startDate, endDate,targetEpochKeys);
         } else if(appendDistributionPlot) {
             List<JsonNode> aggrNodes = aggregationNode.findValues(CHART_SPECIFIC);
             startDate = (aggrNodes.get(0).findValues(START_DATE).get(0).findValues("key").get(0).asLong()/86400000)*86400000;
-            cappedTargetValue = (aggrNodes.get(0).findValues(cappedTarget.asText()).get(0).findValues("value").get(0).asLong());
+            cappedTargetValue = (aggrNodes.get(0).findValues(cappedTarget.asString()).get(0).findValues("value").get(0).asLong());
         } else {
             cappedTargetValue = null;
         }
         //aggrsPaths.forEach(headerPath -> {
         for(JsonNode headerPath : aggrsPaths){
 
-            List<JsonNode> aggrNodes = aggregationNode.findValues(headerPath.asText());
+            List<JsonNode> aggrNodes = aggregationNode.findValues(headerPath.asString());
 
             JsonNode datatype = null;
             if(pathDataTypeMap!=null) {
-            	datatype = pathDataTypeMap.findValue(headerPath.asText());
+             datatype = pathDataTypeMap.findValue(headerPath.asString());
 
             }
 
             if(datatype!=null) {
-            	symbolFromPathDataTypeMap=datatype.asText();
+             symbolFromPathDataTypeMap=datatype.asString();
             }
             else {
             	symbolFromPathDataTypeMap=symbol;
@@ -133,10 +133,10 @@ public class LineChartResponseHandler implements IResponseHandler {
                     ArrayNode buckets = (ArrayNode) aggrNode.findValues(IResponseHandler.BUCKETS).get(0);
                     for(JsonNode bucket : buckets){
                             JsonNode bkey = bucket.findValue(IResponseHandler.KEY);
-                            if (isPredictionEnabled && Long.parseLong(bkey.asText()) < startDate) {
+                            if (isPredictionEnabled && Long.parseLong(bkey.asString()) < startDate) {
                                 continue;
                             }
-                            String key = getIntervalKey(bkey.asText(), Constants.Interval.valueOf(interval));
+                            String key = getIntervalKey(bkey.asString(), Constants.Interval.valueOf(interval));
                             plotKeys.add(key);
                             if((isPredictionEnabled || appendDistributionPlot) && headerPath.equals(distributionPath)){
                                     actualEpochKeys.add(bkey.asLong());
@@ -180,7 +180,7 @@ public class LineChartResponseHandler implements IResponseHandler {
                         }
                         //double value = previousVal + ((bucket.findValue(IResponseHandler.VALUE) != null) ? bucket.findValue(IResponseHandler.VALUE).asDouble():bucket.findValue(IResponseHandler.DOC_COUNT).asDouble());
 
-                            plotMap.put(key, new Double("0") + value);
+                            plotMap.put(key, Double.valueOf("0") + value);
                             totalValues.add(value);
                         }
                 }else if(action.equals(IResponseHandler.DIVISIONBYCONSTANT)){
@@ -198,11 +198,11 @@ public class LineChartResponseHandler implements IResponseHandler {
             String finalSymbolForPlots= symbolFromPathDataTypeMap;
             List<Plot> plots = plotMap.entrySet().stream().map(e -> new Plot(e.getKey(), e.getValue(), finalSymbolForPlots)).collect(Collectors.toList());
             try{
-                Data data = new Data(headerPath.asText(), (totalValues==null || totalValues.isEmpty()) ? 0.0 : totalValues.stream().reduce(0.0, Double::sum),finalSymbolForPlots );
+                Data data = new Data(headerPath.asString(), (totalValues==null || totalValues.isEmpty()) ? 0.0 : totalValues.stream().reduce(0.0, Double::sum),finalSymbolForPlots );
                 data.setPlots(plots);
                 dataList.add(data);
             } catch (Exception e) {
-                logger.error(" Legend/Header "+headerPath.asText() +" exception occurred "+e.getMessage());
+                logger.error(" Legend/Header "+headerPath.asString() +" exception occurred "+e.getMessage());
             }
             // });
         }
@@ -211,13 +211,13 @@ public class LineChartResponseHandler implements IResponseHandler {
         Long finalStartDate = startDate;
         dataList.forEach(data -> {
             if(isPredictionEnabled) {
-                if(data.getHeaderName().equals(predictionPath.asText())) {
+                if(data.getHeaderName().equals(predictionPath.asString())) {
                     appendTargetPlot(targetEpochKeys, data, symbol, isCumulative, cappedTargetValue);
                 } else {
                     appendActualPlot(actualEpochKeys, finalStartDate,data,symbol,isCumulative);
                 }
             } else if(appendDistributionPlot) {
-                if(data.getHeaderName().equals(distributionPath.asText())) {
+                if(data.getHeaderName().equals(distributionPath.asString())) {
                     appendActualPlot(actualEpochKeys, finalStartDate,data,symbol,isCumulative);
                 }
             } else {
@@ -250,12 +250,12 @@ public class LineChartResponseHandler implements IResponseHandler {
 
         //"sort" key as final String
         if (computedFields != null && computedFields.size()!= 0 && computedFields.get(0).has(SORT)) {
-            String sortingKey = computedFields.get(0).get(SORT).asText();
+            String sortingKey = computedFields.get(0).get(SORT).asString();
             dataList = sortingHelper.sort(sortingKey, dataList);
         }
         //We already have value sorting feature enabled, implementing the same for key sorting
         if (chartNode.has(SORT)) {
-            String sortingKey = chartNode.get(SORT).asText();
+            String sortingKey = chartNode.get(SORT).asString();
             dataList = sortingHelper.sort(sortingKey, dataList);
         }
 
@@ -285,11 +285,11 @@ public class LineChartResponseHandler implements IResponseHandler {
     }
 
     public void addPredictionPlot(List<Data> dataList, JsonNode predictionPath, JsonNode distributionPath, List<Long> actualEpochKeys, Long finalStartDate) {
-        Data targetPlot = dataList.stream().filter(ob -> ob.getHeaderName().equals(predictionPath.asText())).findFirst().get();
+        Data targetPlot = dataList.stream().filter(ob -> ob.getHeaderName().equals(predictionPath.asString())).findFirst().get();
         Double overallTarget = targetPlot.getPlots().stream().reduce((first, second) -> second).get().getValue();
         Double targetPerDay = targetPlot.getPlots().get(0).getValue();
 
-        Data distributionPlot = dataList.stream().filter(ob -> ob.getHeaderName().equals(distributionPath.asText())).findFirst().get();
+        Data distributionPlot = dataList.stream().filter(ob -> ob.getHeaderName().equals(distributionPath.asString())).findFirst().get();
         Double cumulativeValue = distributionPlot.getPlots().stream().reduce((first, second) -> second).get().getValue();
         Long dateToPredictFrom = null;
         if (actualEpochKeys.size() == 0) {
@@ -344,7 +344,7 @@ public class LineChartResponseHandler implements IResponseHandler {
         String jsonStr = bucket.toString();
         JSONObject currObj = new JSONObject(jsonStr);
         double value = 0.0;
-        for (Iterator<String> it = bucket.fieldNames(); it.hasNext(); ) {
+        for (Iterator<String> it = bucket.propertyNames().iterator(); it.hasNext(); ) {
             String fieldName = it.next();
             if (currObj.get(fieldName) instanceof JSONObject) {
                 if (bucket.get(fieldName).findValue("buckets") == null) {
@@ -410,7 +410,7 @@ public class LineChartResponseHandler implements IResponseHandler {
             if (aggrNode.findValues(IResponseHandler.BUCKETS).size() > 0) {
                 ArrayNode buckets = (ArrayNode) aggrNode.findValues(IResponseHandler.BUCKETS).get(0);
                 for(JsonNode bucket : buckets){
-                    String bkey = bucket.findValue(IResponseHandler.KEY).asText();
+                    String bkey = bucket.findValue(IResponseHandler.KEY).asString();
                     if (isPredictionEnabled && Long.parseLong(bkey) < (startDate)) {
                         continue;
                     }
@@ -454,7 +454,7 @@ public class LineChartResponseHandler implements IResponseHandler {
 
             //String weekMonth = "Week " + cal.get(Calendar.WEEK_OF_YEAR)  /*+ " : " +  dayMonth*/;//+" of Month "+ (cal.get(Calendar.MONTH) + 1);
             return intervalKey;
-        } catch (Exception e) {
+        } catch (Exception unused3) {
             return epocString;
         }
     }

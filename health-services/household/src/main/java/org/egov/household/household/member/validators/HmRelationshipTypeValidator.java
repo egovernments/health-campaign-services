@@ -81,7 +81,7 @@ public class HmRelationshipTypeValidator implements Validator<HouseholdMemberBul
                     .get(MODULE_NAME).get(MASTER_NAME).stream()
                     .map(relationshipConfig -> (String) ((Map<String, Object>) relationshipConfig).get(RELATIONSHIP_TYPE_KEYNAME))
                     .collect(Collectors.toSet());
-        } catch (Exception e) {
+        } catch (Exception unused1) {
             throw new CustomException(INVALID_HOUSEHOLD_MEMBER_RELATIONSHIP, HOUSEHOLD_MEMBER_RELATIONSHIP_CONFIG_NOT_FOUND_MESSAGE);
         }
 

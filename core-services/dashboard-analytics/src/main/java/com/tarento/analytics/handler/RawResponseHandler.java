@@ -10,10 +10,11 @@ import java.util.Map;
 import java.util.Objects;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.constant.Constants;
 import com.tarento.analytics.dto.AggregateDto;
 import com.tarento.analytics.dto.AggregateRequestDto;
@@ -29,10 +30,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class RawResponseHandler implements IResponseHandler {
 
-	private static final ObjectMapper MAPPER = new ObjectMapper();
-	private static final ObjectMapper RAW_RESPONSE_MAPPER = new ObjectMapper()
-			.configure(com.fasterxml.jackson.databind.DeserializationFeature.USE_LONG_FOR_INTS, true)
-			.setSerializationInclusion(JsonInclude.Include.NON_NULL);
+	private static final ObjectMapper MAPPER = JsonMapper.builder().configureForJackson2().build();
+	private static final ObjectMapper RAW_RESPONSE_MAPPER = JsonMapper.builder().configureForJackson2()
+			.enable(tools.jackson.databind.DeserializationFeature.USE_LONG_FOR_INTS)
+			.changeDefaultPropertyInclusion(incl -> incl.withValueInclusion(JsonInclude.Include.NON_NULL))
+			.build();
 
 	@Autowired
 	private RawResponseTransformer rawResponseTransformer;
@@ -63,7 +65,7 @@ public class RawResponseHandler implements IResponseHandler {
 
 		Map<String, Object> rawResponses = new LinkedHashMap<>();
 		if (aggregationNode != null && aggregationNode.isObject()) {
-			Iterator<Map.Entry<String, JsonNode>> fields = aggregationNode.fields();
+			Iterator<Map.Entry<String, JsonNode>> fields = aggregationNode.properties().iterator();
 			while (fields.hasNext()) {
 				Map.Entry<String, JsonNode> entry = fields.next();
 				rawResponses.put(entry.getKey(), RAW_RESPONSE_MAPPER.convertValue(entry.getValue(), Map.class));
@@ -149,7 +151,7 @@ public class RawResponseHandler implements IResponseHandler {
 		if (datasetsNode == null || !datasetsNode.isObject()) {
 			return summaries;
 		}
-		Iterator<Map.Entry<String, JsonNode>> datasets = datasetsNode.fields();
+		Iterator<Map.Entry<String, JsonNode>> datasets = datasetsNode.properties().iterator();
 		while (datasets.hasNext()) {
 			Map.Entry<String, JsonNode> dataset = datasets.next();
 			Map<String, Object> assembled = stockSummaryAggregation.assemble(dataset.getValue(),
@@ -170,10 +172,10 @@ public class RawResponseHandler implements IResponseHandler {
 
 		for (JsonNode c : cardsNode) {
 			if (c == null || !c.isObject()) continue;
-			String id = c.hasNonNull("id") ? c.get("id").asText() : null;
-			String labelKey = c.hasNonNull("labelKey") ? c.get("labelKey").asText() : null;
-			String valuePath = c.hasNonNull("valuePath") ? c.get("valuePath").asText() : null;
-			String valueType = c.hasNonNull("valueType") ? c.get("valueType").asText() : null;
+			String id = c.hasNonNull("id") ? c.get("id").asString() : null;
+			String labelKey = c.hasNonNull("labelKey") ? c.get("labelKey").asString() : null;
+			String valuePath = c.hasNonNull("valuePath") ? c.get("valuePath").asString() : null;
+			String valueType = c.hasNonNull("valueType") ? c.get("valueType").asString() : null;
 
 			Object value = valuePath != null ? transformed.get(valuePath) : null;
 
@@ -201,7 +203,7 @@ public class RawResponseHandler implements IResponseHandler {
 	private Map<String, Object> buildDescriptionParams(JsonNode paramsNode, Map<String, Object> transformed) {
 		if (paramsNode == null || !paramsNode.isObject() || transformed == null) return Collections.emptyMap();
 		Map<String, Object> out = new LinkedHashMap<>();
-		Iterator<Map.Entry<String, JsonNode>> fields = paramsNode.fields();
+		Iterator<Map.Entry<String, JsonNode>> fields = paramsNode.properties().iterator();
 		while (fields.hasNext()) {
 			Map.Entry<String, JsonNode> e = fields.next();
 			String paramKey = e.getKey();
@@ -210,8 +212,8 @@ public class RawResponseHandler implements IResponseHandler {
 				out.put(paramKey, null);
 				continue;
 			}
-			if (v.isTextual()) {
-				out.put(paramKey, transformed.get(v.asText()));
+			if (v.isString()) {
+				out.put(paramKey, transformed.get(v.asString()));
 			} else if (v.isNumber()) {
 				out.put(paramKey, v.numberValue());
 			} else if (v.isBoolean()) {
@@ -219,7 +221,7 @@ public class RawResponseHandler implements IResponseHandler {
 			} else if (v.isObject() || v.isArray()) {
 				out.put(paramKey, RAW_RESPONSE_MAPPER.convertValue(v, Object.class));
 			} else {
-				out.put(paramKey, v.asText());
+				out.put(paramKey, v.asString());
 			}
 		}
 		return out;
@@ -227,15 +229,15 @@ public class RawResponseHandler implements IResponseHandler {
 
 	private String evaluateColor(JsonNode colorRulesNode, Map<String, Object> transformed, Object fallbackValue) {
 		if (colorRulesNode == null || colorRulesNode.isNull() || !colorRulesNode.isObject()) return null;
-		String type = colorRulesNode.hasNonNull("type") ? colorRulesNode.get("type").asText() : null;
+		String type = colorRulesNode.hasNonNull("type") ? colorRulesNode.get("type").asString() : null;
 		if (Objects.equals(type, "constant")) {
-			return colorRulesNode.hasNonNull("color") ? colorRulesNode.get("color").asText() : null;
+			return colorRulesNode.hasNonNull("color") ? colorRulesNode.get("color").asString() : null;
 		}
 		if (!Objects.equals(type, "range")) return null;
 
 		Object valObj = fallbackValue;
 		if (colorRulesNode.hasNonNull("valuePath") && transformed != null) {
-			valObj = transformed.get(colorRulesNode.get("valuePath").asText());
+			valObj = transformed.get(colorRulesNode.get("valuePath").asString());
 		}
 		Double value = toDouble(valObj);
 
@@ -244,7 +246,7 @@ public class RawResponseHandler implements IResponseHandler {
 			for (JsonNode r : rangesNode) {
 				if (r == null || !r.isObject() || !r.hasNonNull("color")) continue;
 				if (matchesRange(r, value)) {
-					return r.get("color").asText();
+					return r.get("color").asString();
 				}
 			}
 		}
@@ -283,18 +285,18 @@ public class RawResponseHandler implements IResponseHandler {
 		for (JsonNode q : chartNode.get(Constants.JsonPaths.QUERIES)) {
 			if (q == null || !q.isObject() || !q.hasNonNull(Constants.JsonPaths.INDEX_NAME)) continue;
 			String queryKey = q.hasNonNull("key")
-					? q.get("key").asText()
+					? q.get("key").asString()
 					: (q.hasNonNull(Constants.JsonPaths.TRANSFORM_KEY)
-						? q.get(Constants.JsonPaths.TRANSFORM_KEY).asText()
-						: q.get(Constants.JsonPaths.INDEX_NAME).asText());
+						? q.get(Constants.JsonPaths.TRANSFORM_KEY).asString()
+						: q.get(Constants.JsonPaths.INDEX_NAME).asString());
 			String transformData = q.hasNonNull(Constants.JsonPaths.TRANSFORM_DATA)
-					? q.get(Constants.JsonPaths.TRANSFORM_DATA).asText()
+					? q.get(Constants.JsonPaths.TRANSFORM_DATA).asString()
 					: "rawDocuments";
 			base.put(queryKey, transformData);
 		}
 
 		// Expand mapping to the actual response keys present in aggregationNode (handles auto-suffixed keys)
-		Iterator<Map.Entry<String, JsonNode>> fields = aggregationNode.fields();
+		Iterator<Map.Entry<String, JsonNode>> fields = aggregationNode.properties().iterator();
 		while (fields.hasNext()) {
 			String responseKey = fields.next().getKey();
 			String baseKey = responseKey.contains("_") ? responseKey.substring(0, responseKey.lastIndexOf('_')) : responseKey;
@@ -310,7 +312,7 @@ public class RawResponseHandler implements IResponseHandler {
 	@SuppressWarnings("unchecked")
 	private Map<String, List<Map<String, String>>> parseTransformationConfigs(JsonNode transformNode) {
 		Map<String, List<Map<String, String>>> configs = new LinkedHashMap<>();
-		Iterator<Map.Entry<String, JsonNode>> fields = transformNode.fields();
+		Iterator<Map.Entry<String, JsonNode>> fields = transformNode.properties().iterator();
 		while (fields.hasNext()) {
 			Map.Entry<String, JsonNode> field = fields.next();
 			String datasetKey = field.getKey();
@@ -330,13 +332,13 @@ public class RawResponseHandler implements IResponseHandler {
 
 	private Map<String, String> parseBucketsPaths(JsonNode transformNode) {
 		Map<String, String> paths = new LinkedHashMap<>();
-		Iterator<Map.Entry<String, JsonNode>> fields = transformNode.fields();
+		Iterator<Map.Entry<String, JsonNode>> fields = transformNode.properties().iterator();
 		while (fields.hasNext()) {
 			Map.Entry<String, JsonNode> field = fields.next();
 			String key = field.getKey();
 			JsonNode config = field.getValue();
 			if (config.has(Constants.JsonPaths.BUCKETS_PATH)) {
-				paths.put(key, config.get(Constants.JsonPaths.BUCKETS_PATH).asText());
+				paths.put(key, config.get(Constants.JsonPaths.BUCKETS_PATH).asString());
 			}
 		}
 		return paths;
@@ -348,7 +350,7 @@ public class RawResponseHandler implements IResponseHandler {
 		JsonNode aggPathsNode = chartNode.get(Constants.JsonPaths.AGGREGATION_PATHS);
 		if (aggPathsNode != null && aggPathsNode.isArray()) {
 			for (JsonNode pathNode : aggPathsNode) {
-				aggregationPaths.add(pathNode.asText());
+				aggregationPaths.add(pathNode.asString());
 			}
 		}
 		return aggregationPaths;
@@ -368,10 +370,10 @@ public class RawResponseHandler implements IResponseHandler {
 
 			if (!q.hasNonNull(Constants.JsonPaths.INDEX_NAME)) continue;
 			String key = q.hasNonNull("key")
-					? q.get("key").asText()
+					? q.get("key").asString()
 					: (q.hasNonNull(Constants.JsonPaths.TRANSFORM_KEY)
-						? q.get(Constants.JsonPaths.TRANSFORM_KEY).asText()
-						: q.get(Constants.JsonPaths.INDEX_NAME).asText());
+						? q.get(Constants.JsonPaths.TRANSFORM_KEY).asString()
+						: q.get(Constants.JsonPaths.INDEX_NAME).asString());
 
 			@SuppressWarnings("unchecked")
 			Map<String, String> mapping = MAPPER.convertValue(q.get(selectField), Map.class);
@@ -393,14 +395,14 @@ public class RawResponseHandler implements IResponseHandler {
 		for (JsonNode q : queries) {
 			if (q == null || !q.isObject() || !q.hasNonNull(Constants.JsonPaths.BUCKETS_PATH) || !q.hasNonNull(Constants.JsonPaths.INDEX_NAME)) continue;
 			String key = q.hasNonNull("key")
-					? q.get("key").asText()
+					? q.get("key").asString()
 					: (q.hasNonNull(Constants.JsonPaths.TRANSFORM_KEY)
-						? q.get(Constants.JsonPaths.TRANSFORM_KEY).asText()
-						: q.get(Constants.JsonPaths.INDEX_NAME).asText());
-			base.put(key, q.get(Constants.JsonPaths.BUCKETS_PATH).asText());
+						? q.get(Constants.JsonPaths.TRANSFORM_KEY).asString()
+						: q.get(Constants.JsonPaths.INDEX_NAME).asString());
+			base.put(key, q.get(Constants.JsonPaths.BUCKETS_PATH).asString());
 		}
 
-		Iterator<Map.Entry<String, JsonNode>> fields = aggregationNode.fields();
+		Iterator<Map.Entry<String, JsonNode>> fields = aggregationNode.properties().iterator();
 		while (fields.hasNext()) {
 			String responseKey = fields.next().getKey();
 			String baseKey = responseKey.contains("_") ? responseKey.substring(0, responseKey.lastIndexOf('_')) : responseKey;

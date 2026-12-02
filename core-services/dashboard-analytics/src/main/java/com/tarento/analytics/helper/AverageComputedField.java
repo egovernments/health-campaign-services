@@ -1,8 +1,8 @@
 package com.tarento.analytics.helper;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.handler.IResponseHandler;
 import org.slf4j.Logger;
@@ -42,7 +42,7 @@ public class AverageComputedField implements IComputedField<ObjectNode> {
                 vals.add(valueNode.get(IResponseHandler.VALUE).asLong());
             }
 
-            Long sum = vals.stream().reduce(new Long(0), (a, b) -> a + b);
+            Long sum = vals.stream().reduce(Long.valueOf(0), (a, b) -> a + b);
             logger.info("sum value:: "+sum+" vals.size():: "+vals.size());
             Long average = sum >= vals.size()? sum/vals.size() : 0;
             logger.info("average value:: "+average+" total value:: "+sum);

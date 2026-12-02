@@ -1,6 +1,6 @@
 package digit.service.validator;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.jayway.jsonpath.JsonPath;
 import digit.repository.PlanConfigurationRepository;
 import digit.util.CampaignUtil;
@@ -487,7 +487,7 @@ public class PlanConfigurationValidator {
         JsonNode numberProperties = propertiesNode.path(NUMBER_PROPERTIES);
         if (numberProperties.isArray()) {
             for (JsonNode property : numberProperties) {
-                String name = property.path(NAME).asText(null);
+                String name = property.path(NAME).asString(null);
                 if (!ObjectUtils.isEmpty(name)) {
                     names.add(name);
                 }
@@ -498,7 +498,7 @@ public class PlanConfigurationValidator {
         JsonNode stringProperties = propertiesNode.path(STRING_PROPERTIES);
         if (stringProperties.isArray()) {
             for (JsonNode property : stringProperties) {
-                String name = property.path(NAME).asText(null);
+                String name = property.path(NAME).asString(null);
                 if (!ObjectUtils.isEmpty(name)) {
                     names.add(name);
                 }

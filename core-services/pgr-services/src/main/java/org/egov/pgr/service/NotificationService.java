@@ -1,6 +1,6 @@
 package org.egov.pgr.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.contract.request.RequestInfo;
@@ -654,7 +654,7 @@ public class NotificationService {
         ProcessInstanceResponse processInstanceResponse = null;
         try {
             processInstanceResponse = mapper.convertValue(result, ProcessInstanceResponse.class);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException unused1) {
             throw new CustomException("PARSING ERROR", "Failed to parse response of workflow processInstance search");
         }
         if (CollectionUtils.isEmpty(processInstanceResponse.getProcessInstances()))
@@ -678,7 +678,7 @@ public class NotificationService {
         try{
             res = JsonPath.read(mdmsData,jsonPath);
         }
-        catch (Exception e){
+        catch (Exception unused2){
             throw new CustomException("JSONPATH_ERROR","Failed to parse mdms response");
         }
 
@@ -711,7 +711,7 @@ public class NotificationService {
             mdmsDepartmentList = JsonPath.read(mdmsData,jsonPath);
             hrmsDepartmentList = JsonPath.read(response, HRMS_DEPARTMENT_JSONPATH);
         }
-        catch (Exception e){
+        catch (Exception unused3){
             throw new CustomException("JSONPATH_ERROR","Failed to parse mdms response for department");
         }
 
@@ -730,7 +730,7 @@ public class NotificationService {
             designation = JsonPath.read(response, designationJsonPath);
             employeeName = JsonPath.read(response, HRMS_EMP_NAME_JSONPATH);
         }
-        catch (Exception e){
+        catch (Exception unused4){
             throw new CustomException("JSONPATH_ERROR","Failed to parse mdms response for department");
         }
 

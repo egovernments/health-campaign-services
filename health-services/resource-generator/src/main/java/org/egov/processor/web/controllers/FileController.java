@@ -1,7 +1,7 @@
 package org.egov.processor.web.controllers;
 
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.contract.request.RequestInfo;
 import org.egov.processor.service.ExcelParser;
 import org.egov.processor.util.ParsingUtil;

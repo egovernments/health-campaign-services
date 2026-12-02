@@ -59,6 +59,8 @@ class ProductVariantServiceUpdateTest {
                 .withOneProductVariantHavingIdAndRowVersion()
                 .build();
         request.setApiOperation(ApiOperation.UPDATE);
+        // Use a persisted timestamp so an update in the same millisecond is still observable.
+        request.getProductVariant().get(0).getAuditDetails().setLastModifiedTime(1_600_000_000_000L);
         productVariantIds = request.getProductVariant().stream().map(ProductVariant::getId)
                 .collect(Collectors.toList());
         lenient().when(productConfiguration.getUpdateProductVariantTopic()).thenReturn("update-topic");

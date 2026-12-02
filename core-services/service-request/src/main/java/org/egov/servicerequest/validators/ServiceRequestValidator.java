@@ -214,7 +214,7 @@ public class ServiceRequestValidator {
                             AttributeValue::getId,
                             attributeValue -> attributeValue
                     ));
-        } catch (Exception ex) {
+        } catch (Exception unused1) {
             throw new CustomException(SERVICE_ATTRIBUTE_VALUE_INVALID_ERR_CODE, SERVICE_ATTRIBUTE_VALUE_DUPLICATE_ERR_MSG);
         }
         service.getAttributes().forEach(attributeValue -> {

@@ -19,10 +19,10 @@ import org.springframework.validation.annotation.Validated;
 @Builder
 public class Pagination {
     @JsonProperty("limit")
-    private Integer limit = new Integer(10);
+    private Integer limit = Integer.valueOf(10);
 
     @JsonProperty("offset")
-    private Integer offset = new Integer(0);
+    private Integer offset = Integer.valueOf(0);
 
     @JsonProperty("totalCount")
     private Long totalCount = null;

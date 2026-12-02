@@ -1,13 +1,13 @@
 package org.egov.id.repository;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.contract.models.AuditDetails;
 import org.egov.common.models.core.AdditionalFields;
 import org.egov.common.models.idgen.IdRecord;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 
-import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
@@ -47,7 +47,7 @@ public class IdRecordRowMapper implements RowMapper<IdRecord> {
                 // Convert database JSON object to AdditionalFields class
                 String json = additionalFieldObject.toString();
                 additionalFields = objectMapper.readValue(json, AdditionalFields.class);
-            } catch (IOException e) {
+            } catch (JacksonException e) {
                 throw new SQLException("Failed to parse AdditionalFields from JSON", e);
             }
         }

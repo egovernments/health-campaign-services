@@ -9,14 +9,16 @@ import java.util.List;
 import org.egov.tracer.model.CustomException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.ConfigurationLoader;
 import com.tarento.analytics.dto.AggregateDto;
 import com.tarento.analytics.dto.AggregateRequestDto;
@@ -74,8 +76,8 @@ public class MetricChartResponseHandler implements IResponseHandler{
         }
 
         List<Double> totalValues = new ArrayList<>();
-        String chartName = chartNode.get(CHART_NAME).asText();
-        String action = chartNode.get(ACTION).asText();
+        String chartName = chartNode.get(CHART_NAME).asString();
+        String action = chartNode.get(ACTION).asString();
 
 
         /*
@@ -89,22 +91,22 @@ public class MetricChartResponseHandler implements IResponseHandler{
         * Sums all value of all aggrsPaths i.e all aggregations
         * */
        boolean isRoundOff = (chartNode.get(IS_ROUND_OFF)!=null && chartNode.get(IS_ROUND_OFF).asBoolean()) ? true : false;
-       Plot latestDateplot = new Plot("todaysDate", Double.valueOf(0), "number");;
+       Plot latestDateplot = new Plot("todaysDate", Double.valueOf(0), "number");
 		Plot lastUpdatedTime = new Plot("lastUpdatedTime", Double.valueOf(0), "number");
 		Boolean isTodaysCollection = (chartNode.get("TodaysCollection") == null ? Boolean.FALSE : chartNode.get("TodaysCollection").asBoolean());
 		for( JsonNode headerPath : aggrsPaths) {
-			List<JsonNode> values = aggregationNode.findValues(headerPath.asText());
+			List<JsonNode> values = aggregationNode.findValues(headerPath.asString());
 			int valueIndex = 0;
-			Double headerPathValue = new Double(0);
+			Double headerPathValue = Double.valueOf(0);
 			for (JsonNode value : values) {
 				if (isRoundOff) {
-					ObjectMapper mapper = new ObjectMapper();
+					ObjectMapper mapper = JsonMapper.builder().configureForJackson2().build();
 					JsonNode node = value.get("value");
 					if (node != null) {
 						Double roundOff = 0.0d;
 						try {
 							roundOff = mapper.treeToValue(node, Double.class);
-						} catch (JsonProcessingException e) {
+						} catch (JacksonException e) {
 							e.printStackTrace();
 						}
 						if (roundOff != null) {
@@ -121,9 +123,9 @@ public class MetricChartResponseHandler implements IResponseHandler{
 				// PreAction Theory should be consdiered and executed to modify the aggregation value
 				JsonNode preActionTheoryNode = chartNode.get("preActionTheory");
 				
-				if( preActionTheoryNode != null && preActionTheoryNode.findValue(headerPath.asText()) !=null && 
-						!preActionTheoryNode.findValue(headerPath.asText()).asText().isEmpty()) {
-					ComputeHelper computeHelper = computeHelperFactory.getInstance(preActionTheoryNode.findValue(headerPath.asText()).asText());
+    if( preActionTheoryNode != null && preActionTheoryNode.findValue(headerPath.asString()) !=null &&
+						!preActionTheoryNode.findValue(headerPath.asString()).asString().isEmpty()) {
+					ComputeHelper computeHelper = computeHelperFactory.getInstance(preActionTheoryNode.findValue(headerPath.asString()).asString());
 					if(computeHelper !=null) {
 						sum = computeHelper.compute(request, sum); 
 					}
@@ -144,7 +146,7 @@ public class MetricChartResponseHandler implements IResponseHandler{
 							if (latestDateBuckets != null && latestDateBuckets.size() > 0) {
 								JsonNode latestDateBucket = latestDateBuckets.get(0);
 								latestDateKey = (latestDateBucket.findValue(IResponseHandler.KEY) == null ? null
-										: latestDateBucket.findValue(IResponseHandler.KEY).asText());
+										: latestDateBucket.findValue(IResponseHandler.KEY).asString());
 							}
 							if (latestDateKey != null
 									&& ((Double.valueOf(latestDateKey)) > latestDateplot.getValue())) {
@@ -161,7 +163,7 @@ public class MetricChartResponseHandler implements IResponseHandler{
 									JsonNode lastUpdatedTimeBucket = lastUpdatedTimeBuckets.get(0);
 									lastUpdatedTimeKey = (lastUpdatedTimeBucket.findValue(IResponseHandler.KEY) == null
 											? null
-											: lastUpdatedTimeBucket.findValue(IResponseHandler.KEY).asText());
+											: lastUpdatedTimeBucket.findValue(IResponseHandler.KEY).asString());
 								}
 
 								if (lastUpdatedTimeKey != null
@@ -185,7 +187,7 @@ public class MetricChartResponseHandler implements IResponseHandler{
 			
 		}
 
-        String symbol = chartNode.get(IResponseHandler.VALUE_TYPE).asText();
+        String symbol = chartNode.get(IResponseHandler.VALUE_TYPE).asString();
        
         try{
             Data data = new Data(chartName, action.equals(PERCENTAGE) && aggrsPaths.size()==2? percentageValue(percentageList, isRoundOff) : (totalValues==null || totalValues.isEmpty())? 0.0 :totalValues.stream().reduce(0.0, Double::sum), symbol);
@@ -204,15 +206,15 @@ public class MetricChartResponseHandler implements IResponseHandler{
             request.getResponseRecorder().put(visualizationCode, request.getModuleLevel(), data);
             dataList.add(data);
             if(chartNode.get(POST_AGGREGATION_THEORY) != null) {
-            	ComputeHelper computeHelper = computeHelperFactory.getInstance(chartNode.get(POST_AGGREGATION_THEORY).asText());
+             ComputeHelper computeHelper = computeHelperFactory.getInstance(chartNode.get(POST_AGGREGATION_THEORY).asString());
 //				computeHelper.compute(request, dataList);
 				List<Data> capDataList = new ArrayList<>();
 
 				if (chartNode.has(IS_CAPPED_BY_CAMPAIGN_PERIOD)) {
-					List<JsonNode> valueNode = aggregationNode.findValues(chartNode.get(IS_CAPPED_BY_CAMPAIGN_PERIOD).get(0).asText());
+					List<JsonNode> valueNode = aggregationNode.findValues(chartNode.get(IS_CAPPED_BY_CAMPAIGN_PERIOD).get(0).asString());
 					if(valueNode.size() > 0) {
 						Long val = valueNode.get(0).get(IResponseHandler.VALUE).asLong();
-						Data dataNode = new Data(aggrsPaths.get(0).asText(), val.doubleValue(), chartNode.get(IResponseHandler.VALUE_TYPE).asText());
+						Data dataNode = new Data(aggrsPaths.get(0).asString(), val.doubleValue(), chartNode.get(IResponseHandler.VALUE_TYPE).asString());
 						capDataList.add(dataNode);
 					}
 				}

@@ -1,6 +1,6 @@
 package org.egov.egovsurveyservices.consumer;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.egovsurveyservices.service.NotificationService;
 import org.egov.egovsurveyservices.web.models.SurveyRequest;

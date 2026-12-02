@@ -3,7 +3,7 @@ package com.tarento.analytics.dto;
 import java.util.List;
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ObjectNode;
 
 public class AggregateRequestDtoV3 {
 	

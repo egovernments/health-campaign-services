@@ -41,5 +41,5 @@
 package org.egov.common.models.user;
 
 public enum GuardianRelation {
-    FATHER, MOTHER, HUSBAND, OTHER;
+    FATHER, MOTHER, HUSBAND, OTHER
 }

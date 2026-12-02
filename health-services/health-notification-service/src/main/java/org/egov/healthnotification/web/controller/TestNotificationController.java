@@ -1,7 +1,7 @@
 package org.egov.healthnotification.web.controller;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.models.stock.Stock;
 import org.egov.healthnotification.Constants;
@@ -61,16 +61,16 @@ public class TestNotificationController {
 
             for (JsonNode record : records) {
                 Map<String, Object> recordResult = new HashMap<>();
-                String recordId = record.path("id").asText("unknown");
-                String schema = record.path("additionalFields").path(Constants.ADDITIONAL_FIELD_SCHEMA).asText("");
+                String recordId = record.path("id").asString("unknown");
+                String schema = record.path("additionalFields").path(Constants.ADDITIONAL_FIELD_SCHEMA).asString("");
                 String stockEntryType = "unknown";
 
                 // Extract stockEntryType from additionalFields.fields array
                 JsonNode fields = record.path("additionalFields").path("fields");
                 if (fields.isArray()) {
                     for (JsonNode field : fields) {
-                        if ("stockEntryType".equals(field.path("key").asText())) {
-                            stockEntryType = field.path("value").asText();
+                        if ("stockEntryType".equals(field.path("key").asString())) {
+                            stockEntryType = field.path("value").asString();
                             break;
                         }
                     }

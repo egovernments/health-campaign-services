@@ -1,10 +1,8 @@
 package org.egov.processor.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonMappingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
 import org.apache.poi.ss.usermodel.*;
@@ -27,6 +25,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.ObjectUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DatabindException;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -709,7 +709,7 @@ public class ExcelParser implements FileParser {
 			validateTillBoundaryCode(indexOfBoundaryCode, row, columnHeaderRow);
 			validateAttributes(attributeNameVsDataTypeMap, mappedValues, mapOfColumnNameAndIndex, row, columnHeaderRow, indexOfBoundaryCode,
 					boundaryCodeList);
-		} catch (JsonProcessingException e) {
+		} catch (JacksonException e) {
 			log.info(ServiceConstants.INPUT_IS_NOT_VALID + (row.getRowNum() + 1) + " at sheet - " + sheet);
 			planConfigurationRequest.getPlanConfiguration().setStatus("INVALID_DATA");
 			planUtil.update(planConfigurationRequest);
@@ -735,12 +735,12 @@ public class ExcelParser implements FileParser {
 	 * @param row                     		The row containing the data to be validated.
 	 * @param columnHeaderRow         		The row containing the column headers.
 	 * @param indexOfBoundaryCode     		The index of the "BCode" column in the row.
-	 * @throws JsonMappingException    		if there's an issue mapping JSON.
-	 * @throws JsonProcessingException 		if there's an issue processing JSON.
+	 * @throws DatabindException    		if there's an issue mapping JSON.
+	 * @throws JacksonException 		if there's an issue processing JSON.
 	 */
 	private void validateAttributes(Map<String, Object> attributeNameVsDataTypeMap, Map<String, String> mappedValues,
 			Map<String, Integer> mapOfColumnNameAndIndex, Row row, Row columnHeaderRow, Integer indexOfBoundaryCode,
-			List<String> boundaryCodeList) throws JsonMappingException, JsonProcessingException {
+			List<String> boundaryCodeList) throws DatabindException {
 		for (int j = indexOfBoundaryCode; j < mapOfColumnNameAndIndex.size(); j++) {
 			Cell cell = row.getCell(j);
 			Cell columnName = columnHeaderRow.getCell(j);

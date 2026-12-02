@@ -17,10 +17,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.ObjectUtils;
 import org.springframework.web.client.RestTemplate;
-
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonMappingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DatabindException;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -127,8 +126,8 @@ public class MdmsUtil {
 	 * @param masterDataJson The JSON string representing the master data.
 	 * @param campaignType The campaign type.
 	 * @return A map containing filtered properties from the master data.
-	 * @throws JsonMappingException if there's an issue mapping JSON.
-	 * @throws JsonProcessingException if there's an issue processing JSON.
+	 * @throws DatabindException if there's an issue mapping JSON.
+	 * @throws JacksonException if there's an issue processing JSON.
 	 */
 	public Map<String, Object> filterMasterData(String masterDataJson, String campaignType) {
 		Map<String, Object> properties = new HashMap<>();
@@ -204,8 +203,8 @@ public class MdmsUtil {
 	 * @param tenantId    The ID of the tenant for which MDMS data is requested.
 	 * @return A filtered map of MDMS data for common constants, specific to the locale.
 	 * @throws CustomException       If no MDMS data is found for the given tenant ID.
-	 * @throws JsonMappingException  If there's an issue mapping JSON response to Java objects.
-	 * @throws JsonProcessingException If there's an issue processing JSON during conversion.
+	 * @throws DatabindException  If there's an issue mapping JSON response to Java objects.
+	 * @throws JacksonException If there's an issue processing JSON during conversion.
 	 */
 	public  Map<String, Object> fetchMdmsDataForCommonConstants(RequestInfo requestInfo, String tenantId) {
 		StringBuilder uri = new StringBuilder();

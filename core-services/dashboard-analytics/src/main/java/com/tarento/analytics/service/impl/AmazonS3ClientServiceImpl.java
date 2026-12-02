@@ -98,7 +98,7 @@ public class AmazonS3ClientServiceImpl implements AmazonS3ClientService
         }finally {
             try {
                 fos.close();
-            } catch (IOException e) {
+            } catch (IOException unused1) {
                 logger.error("Error occured while closing file output stream.");
             }
         }

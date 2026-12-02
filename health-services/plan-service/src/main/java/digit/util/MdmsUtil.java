@@ -1,6 +1,6 @@
 package digit.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import digit.config.Configuration;
 
 import java.util.LinkedList;

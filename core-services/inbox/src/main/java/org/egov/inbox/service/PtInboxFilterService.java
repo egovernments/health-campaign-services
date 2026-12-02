@@ -198,7 +198,7 @@ public class PtInboxFilterService {
             result = restTemplate.postForObject(uri.toString(), searcherRequest, Map.class);
 
             double count = JsonPath.read(result, "$.TotalCount[0].count");
-            totalCount = new Integer((int) count);
+            totalCount = Integer.valueOf((int) count);
 
         }
         return  totalCount;

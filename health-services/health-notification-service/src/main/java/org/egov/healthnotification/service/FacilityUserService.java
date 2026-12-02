@@ -1,6 +1,6 @@
 package org.egov.healthnotification.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.http.client.ServiceRequestClient;
 import org.egov.common.models.stock.SenderReceiverType;
@@ -109,7 +109,7 @@ public class FacilityUserService {
                     && response.get("Facilities").size() > 0) {
                 JsonNode facilityNode = response.get("Facilities").get(0);
                 if (facilityNode.has("name")) {
-                    return facilityNode.get("name").asText();
+                    return facilityNode.get("name").asString();
                 }
             }
 
@@ -154,7 +154,7 @@ public class FacilityUserService {
                     && response.get("ProjectFacilities").isArray()
                     && response.get("ProjectFacilities").size() > 0) {
                 String facilityId = response.get("ProjectFacilities").get(0)
-                        .path("facilityId").asText(null);
+                        .path("facilityId").asString(null);
                 log.info("Resolved projectFacilityId={} to facilityId={}", projectFacilityId, facilityId);
                 return facilityId;
             }
@@ -196,7 +196,7 @@ public class FacilityUserService {
                 JsonNode facilityNode = response.get("Facilities").get(0);
                 // Extract user UUIDs from facility's auditDetails or associated staff
                 if (facilityNode.has("auditDetails") && facilityNode.get("auditDetails").has("createdBy")) {
-                    userUuids.add(facilityNode.get("auditDetails").get("createdBy").asText());
+                    userUuids.add(facilityNode.get("auditDetails").get("createdBy").asString());
                 }
             }
 

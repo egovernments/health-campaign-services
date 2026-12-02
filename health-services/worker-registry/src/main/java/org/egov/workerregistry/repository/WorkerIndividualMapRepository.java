@@ -64,7 +64,7 @@ public class WorkerIndividualMapRepository {
         paramMap.addValue("workerIds", workerIds);
         paramMap.addValue("tenantId", tenantId);
 
-        return namedParameterJdbcTemplate.query(query, paramMap, (rs, rowNum) ->
+        return namedParameterJdbcTemplate.query(query, paramMap, (rs, unused1) ->
                 WorkerIndividualMap.builder()
                         .id(rs.getString("id"))
                         .workerId(rs.getString("workerId"))
@@ -115,7 +115,7 @@ public class WorkerIndividualMapRepository {
         }
         try {
             Map<String, Object> workerMap = workerMaps.stream()
-                    .collect(Collectors.toMap(WorkerIndividualMap::getIndividualId, w -> w, (w1, w2) -> w2));
+                    .collect(Collectors.toMap(WorkerIndividualMap::getIndividualId, w -> w, (unused2, w2) -> w2));
             redisTemplate.opsForHash().putAll(TABLE_NAME, workerMap);
             log.info("Cached {} individual workers", workerMaps.size());
         } catch (Exception e) {

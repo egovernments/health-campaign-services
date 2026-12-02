@@ -3,11 +3,12 @@ package org.egov.stock.repository.rowmapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.contract.models.AuditDetails;
 import org.egov.common.models.core.AdditionalFields;
 import org.egov.common.models.stock.StockReconciliation;
+import tools.jackson.core.JacksonException;
+
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
 
@@ -54,7 +55,7 @@ public class StockReconciliationRowMapper implements RowMapper<StockReconciliati
                     .auditDetails(auditDetails)
                     .clientAuditDetails(clientAuditDetails)
                     .build();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new SQLException(e);
         }
     }

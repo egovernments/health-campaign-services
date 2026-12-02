@@ -21,7 +21,8 @@ public enum ChartType {
     
     private String value;
 
-    ChartType(final String value) {
+	@JsonCreator
+	ChartType(final String value) {
         this.value = value;
     }
 

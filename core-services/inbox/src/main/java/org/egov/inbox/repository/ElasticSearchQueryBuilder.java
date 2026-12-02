@@ -1,10 +1,10 @@
 package org.egov.inbox.repository;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.egov.common.utils.MultiStateInstanceUtil;
 import org.egov.inbox.config.InboxConfiguration;
 import org.egov.inbox.web.model.InboxSearchCriteria;
@@ -22,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import org.egov.encryption.EncryptionService;
 import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
 
 @Component
 @Slf4j
@@ -45,37 +46,47 @@ public class ElasticSearchQueryBuilder {
     }
 
 
-    private static final String BASE_QUERY = "{\n" +
-            "  \"from\": {{OFFSET}},\n" +
-            "  \"size\": {{LIMIT}},\n" +
-            "  \"sort\": {\n" +
-            "    \"{{SORT_BY}}\": {\n" +
-            "      \"order\": \"{{SORT_ORDER}}\"\n" +
-            "    }\n" +
-            "  },\n" +
-            "  \"query\": {\n" +
-            "  }\n" +
-            "}";
+    private static final String BASE_QUERY = """
+            {
+              "from": {{OFFSET}},
+              "size": {{LIMIT}},
+              "sort": {
+                "{{SORT_BY}}": {
+                  "order": "{{SORT_ORDER}}"
+                }
+              },
+              "query": {
+              }
+            }\
+            """;
 
-    private static final String wildCardQueryTemplate = "{\n" +
-            "          \"query_string\": {\n" +
-            "            \"default_field\": \"{{VAR}}\",\n" +
-            "            \"query\": \"*{{PARAM}}*\"\n" +
-            "          }\n" +
-            "        }";
-    private static final String mustClause = "{\n" +
-            "            \"terms\": { \"{{VAR}}\" : \n" +
-            "            [ \"{{PARAM}}\"]\n" +
-            "           }\n" +
-            "        }";
+    private static final String wildCardQueryTemplate = """
+            {
+                      "query_string": {
+                        "default_field": "{{VAR}}",
+                        "query": "*{{PARAM}}*"
+                      }
+                    }\
+            """;
+    private static final String mustClause = """
+            {
+                        "terms": { "{{VAR}}" :\s
+                        [ "{{PARAM}}"]
+                       }
+                    }\
+            """;
 
-    private static final String filterTemplate = "\"filter\": { " +
-            " \"bool\":{} \n" +
-            "      }";
+    private static final String filterTemplate = """
+            "filter": { \
+             "bool":{}\s
+                  }\
+            """;
 
-    private static final String existsClause = "{\n" +
-            "            \"field\":  \"{{VAR}}\" \n" +
-            "        }";
+    private static final String existsClause = """
+            {
+                        "field":  "{{VAR}}"\s
+                    }\
+            """;
 
     private static final String shouldClause1 = "{\n" +
             "            \"bool\": { \n" +
@@ -174,15 +185,15 @@ public class ElasticSearchQueryBuilder {
             //Updating filter clause if MobileNumber search is there
             if (!StringUtils.isEmpty(moduleSearchCriteria.get("mobileNumber"))) {
                 ObjectNode insideNode = (ObjectNode) node.get("query");
-                insideNode.put("bool", mobileClause.get(0));
+                insideNode.set("bool", mobileClause.get(0));
                 mobileClause.remove(0);
                 ObjectNode parentNode = mapper.createObjectNode();
-                parentNode.put("filter", insideNode);
+                parentNode.set("filter", insideNode);
                 //Merge all search criterias including that of mobileNumber
-                mustNode = merge(mustNode, (JsonNode) new ObjectMapper().readTree(parentNode.toString()));
+                mustNode = merge(mustNode, (JsonNode) JsonMapper.builder().configureForJackson2().build().readTree(parentNode.toString()));
             }
 
-            insideMatch.put("bool", mustNode);
+            insideMatch.set("bool", mustNode);
             ObjectNode boolNode = (ObjectNode) insideMatch.get("bool");
 
 
@@ -191,8 +202,8 @@ public class ElasticSearchQueryBuilder {
                     put("Data.id.keyword", ids);
                 }}, JsonNode.class);
                 ObjectNode parentNode = mapper.createObjectNode();
-                parentNode.put("terms", jsonNode);
-                boolNode.put("filter", parentNode);
+                parentNode.set("terms", jsonNode);
+                boolNode.set("filter", parentNode);
             }
 
             finalQuery = mapper.writeValueAsString(node);
@@ -213,9 +224,9 @@ public class ElasticSearchQueryBuilder {
      * @param param
      * @param var
      * @return
-     * @throws JsonProcessingException
+     * @throws JacksonException
      */
-    private JsonNode getInnerNode(String param, String var) throws JsonProcessingException {
+    private JsonNode getInnerNode(String param, String var) {
 
         String template;
         template = mustClause;
@@ -253,9 +264,9 @@ public class ElasticSearchQueryBuilder {
      * @param var
      * @param var2
      * @return
-     * @throws JsonProcessingException
+     * @throws JacksonException
      */
-    private JsonNode getInnerNodeForMobileNumber(String param, String var, String var2) throws JsonProcessingException {
+    private JsonNode getInnerNodeForMobileNumber(String param, String var, String var2) {
         List<JsonNode> mobileClause = new LinkedList<>();
         String template = shouldClause1;
         String template2 = shouldClause2;
@@ -331,7 +342,7 @@ public class ElasticSearchQueryBuilder {
      */
     public static JsonNode merge(JsonNode mainNode, JsonNode updateNode) {
 
-        Iterator<String> fieldNames = updateNode.fieldNames();
+        Iterator<String> fieldNames = updateNode.propertyNames().iterator();
 
         while (fieldNames.hasNext()) {
             String updatedFieldName = fieldNames.next();
@@ -357,8 +368,8 @@ public class ElasticSearchQueryBuilder {
             } else if (valueToBeUpdated != null && valueToBeUpdated.isObject()) {
                 merge(valueToBeUpdated, updatedValue);
             } else {
-                if (mainNode instanceof ObjectNode) {
-                    ((ObjectNode) mainNode).replace(updatedFieldName, updatedValue);
+                if (mainNode instanceof ObjectNode node) {
+                    node.replace(updatedFieldName, updatedValue);
                 }
             }
         }

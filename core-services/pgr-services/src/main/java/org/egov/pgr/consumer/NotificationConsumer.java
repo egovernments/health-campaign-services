@@ -1,7 +1,7 @@
 
 package org.egov.pgr.consumer;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.pgr.service.NotificationService;
 import org.egov.pgr.web.models.ServiceRequest;

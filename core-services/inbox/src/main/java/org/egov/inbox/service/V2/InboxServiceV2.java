@@ -1,7 +1,6 @@
 package org.egov.inbox.service.V2;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.wnameless.json.flattener.JsonFlattener;
 import com.google.gson.Gson;
 import com.jayway.jsonpath.JsonPath;
@@ -25,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.ObjectUtils;
+import tools.jackson.core.JacksonException;
 
 import java.util.*;
 
@@ -518,7 +518,7 @@ public class InboxServiceV2 {
                 field.setValue(flattenedDataObject.get(key));
                 listOfFields.add(field);
             });
-        }catch (JsonProcessingException ex){
+        }catch (JacksonException unused1){
             throw new CustomException("EG_INBOX_GET_FIELDS_ERR", "Error while processing JSON.");
         }
         return listOfFields;

@@ -1,6 +1,6 @@
 package org.egov.pgr.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.contract.request.Role;
 import org.egov.pgr.config.PGRConfiguration;
 import org.egov.pgr.repository.ServiceRequestRepository;
@@ -53,7 +53,7 @@ public class UserUtils {
             UserDetailResponse userDetailResponse = mapper.convertValue(responseMap,UserDetailResponse.class);
             return userDetailResponse;
         }
-        catch(IllegalArgumentException  e)
+        catch(IllegalArgumentException  unused1)
         {
             throw new CustomException("IllegalArgumentException","ObjectMapper not able to convertValue in userCall");
         }
@@ -93,7 +93,7 @@ public class UserUtils {
         Date d = null;
         try {
             d = f.parse(date);
-        } catch (ParseException e) {
+        } catch (ParseException unused2) {
             throw new CustomException("INVALID_DATE_FORMAT","Failed to parse date format in user");
         }
         return  d.getTime();

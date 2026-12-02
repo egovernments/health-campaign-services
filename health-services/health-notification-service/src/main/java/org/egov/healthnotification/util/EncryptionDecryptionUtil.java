@@ -1,9 +1,9 @@
 package org.egov.healthnotification.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.contract.request.RequestInfo;
 import org.egov.common.contract.request.Role;
@@ -79,7 +79,7 @@ public class EncryptionDecryptionUtil {
     private ObjectNode encryptNotificationFields(ObjectNode notification) throws Exception {
         // Encrypt mobileNumber field
         if (notification.has(Constants.FIELD_MOBILE_NUMBER) && !notification.get(Constants.FIELD_MOBILE_NUMBER).isNull()) {
-            String mobileNumber = notification.get(Constants.FIELD_MOBILE_NUMBER).asText();
+            String mobileNumber = notification.get(Constants.FIELD_MOBILE_NUMBER).asString();
             String encryptedMobile = encryptValue(mobileNumber, Constants.ENCRYPTION_KEY_SCHEDULED_NOTIFICATION);
             notification.put(Constants.FIELD_MOBILE_NUMBER, encryptedMobile);
         }
@@ -121,7 +121,7 @@ public class EncryptionDecryptionUtil {
 
         // Extract encrypted value from response
         if (response != null && response.isArray() && response.size() > 0) {
-            return response.get(0).asText();
+            return response.get(0).asString();
         }
 
         throw new CustomException(Constants.ERROR_ENCRYPTION_NULL, Constants.MSG_ENCRYPTION_NULL);
@@ -195,7 +195,7 @@ public class EncryptionDecryptionUtil {
                 String decryptedContext = callDecryptionService(contextDataStr, requestInfo);
                 // Parse decrypted JSON string back to Map
                 notification.setContextData(objectMapper.readValue(decryptedContext,
-                        new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {}));
+                        new tools.jackson.core.type.TypeReference<java.util.Map<String, Object>>() {}));
             }
         }
     }
@@ -227,14 +227,14 @@ public class EncryptionDecryptionUtil {
         // Response should be an array with the decrypted value
         if (response.isArray() && response.size() > 0) {
             JsonNode firstElement = response.get(0);
-            if (firstElement.isTextual()) {
-                return firstElement.asText();
+            if (firstElement.isString()) {
+                return firstElement.asString();
             } else {
                 // If response is an object/array, convert to JSON string
                 return objectMapper.writeValueAsString(firstElement);
             }
-        } else if (response.isTextual()) {
-            return response.asText();
+        } else if (response.isString()) {
+            return response.asString();
         } else {
             // Fallback: convert entire response to JSON string
             return objectMapper.writeValueAsString(response);

@@ -53,7 +53,7 @@ public class ComputedFieldHelper {
             }
 
 
-        } catch (Exception e) {
+        } catch (Exception unused1) {
             data.getPlots().add(new Plot(newfield, 0.0, "percentage"));
         }
     }

@@ -1,9 +1,9 @@
 package com.tarento.analytics;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.apache.commons.io.IOUtils;
-import org.egov.tracer.config.TracerConfiguration;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,7 +22,7 @@ import java.nio.charset.Charset;
 import java.util.HashMap;
 import java.util.Map;
 
-@Import({TracerConfiguration.class})
+@Import({Boot4TracerConfiguration.class})
 @Component("configurationLoader")
 public class ConfigurationLoader {
 
@@ -151,14 +151,14 @@ public class ConfigurationLoader {
             byte[] encoded = IOUtils.toByteArray(is);
             content = new String(encoded, Charset.forName("UTF-8"));
 
-        } catch (IOException e) {
+        } catch (IOException unused1) {
             logger.error("Cannot load resource " + resource.getFilename());
 
         } finally{
             try {
                 if(!ObjectUtils.isEmpty(is))
                     is.close();
-            }catch(IOException e){
+            }catch(IOException unused2){
                 logger.error("Error while closing input stream.");
             }
         }

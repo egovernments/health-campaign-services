@@ -1,6 +1,6 @@
 package org.egov.project.repository.rowmapper;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.contract.models.AuditDetails;
 import org.egov.common.models.project.ProjectProductVariant;
 import org.egov.common.models.project.ProjectResource;

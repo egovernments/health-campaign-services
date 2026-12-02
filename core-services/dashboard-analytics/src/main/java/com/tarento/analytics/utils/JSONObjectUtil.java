@@ -1,8 +1,8 @@
 package com.tarento.analytics.utils;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+
 import com.google.gson.Gson;
 
 public class JSONObjectUtil {
@@ -15,7 +15,7 @@ public class JSONObjectUtil {
 	/**
 	 * @return
 	 */
-	public static String getJsonString(ObjectMapper objectMapper,Object object) throws JsonProcessingException {
+	public static String getJsonString(ObjectMapper objectMapper,Object object) {
 		if(objectMapper != null){
 			return  objectMapper.writeValueAsString(object);
 		}

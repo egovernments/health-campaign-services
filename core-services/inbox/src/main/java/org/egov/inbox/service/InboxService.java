@@ -39,7 +39,7 @@ import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
 import static java.util.Objects.isNull;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.apache.commons.collections4.MapUtils;
 import org.egov.common.contract.request.RequestInfo;
 import org.egov.common.contract.request.Role;
@@ -76,8 +76,9 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.jayway.jsonpath.JsonPath;
 
 import lombok.extern.slf4j.Slf4j;
@@ -130,7 +131,6 @@ public class InboxService {
         this.config = config;
         this.serviceRequestRepository = serviceRequestRepository;
         this.mapper = mapper;
-        this.mapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
 
         this.workflowService = workflowService;
     }
@@ -409,7 +409,7 @@ public class InboxService {
                 Map<String, Object> finalResult = new HashMap<>();
 
                 try {
-                    responseNode = new ObjectMapper().convertValue(elasticSearchRepository.elasticSearchApplications(criteria, (List<String>) null), JsonNode.class);
+                    responseNode = JsonMapper.builder().configureForJackson2().build().convertValue(elasticSearchRepository.elasticSearchApplications(criteria, (List<String>) null), JsonNode.class);
                     JsonNode output = responseNode.get(ELASTICSEARCH_HIT_KEY).get(ELASTICSEARCH_HIT_KEY);
                     //Throw exception for no returned result
 //                    if(output.size()==0){
@@ -521,7 +521,7 @@ public class InboxService {
             }
             Map<String, Object> businessMap = StreamSupport.stream(businessObjects.spliterator(), false)
                     .collect(Collectors.toMap(s1 -> ((JSONObject) s1).get(businessIdParam).toString(),
-                            s1 -> s1, (e1, e2) -> e1, LinkedHashMap::new));
+                            s1 -> s1, (e1, unused1) -> e1, LinkedHashMap::new));
             ArrayList businessIds = new ArrayList();
             businessIds.addAll(businessMap.keySet());
             processCriteria.setBusinessIds(businessIds);
@@ -556,7 +556,7 @@ public class InboxService {
 	    }
 	    serviceSearchMap = StreamSupport.stream(serviceSearchObject.spliterator(), false)
 	         .collect(Collectors.toMap(s1 -> ((JSONObject) s1).get("connectionNo").toString(),
-	                s1 -> s1, (e1, e2) -> e1, LinkedHashMap::new));
+	                s1 -> s1, (e1, unused2) -> e1, LinkedHashMap::new));
 			 
 	    ProcessInstanceResponse processInstanceResponse;
             /*
@@ -767,7 +767,7 @@ public class InboxService {
 				Map<String, Object> vehicleBusinessMap = StreamSupport
 						.stream(vehicleBusinessObjects.spliterator(), false)
 						.collect(Collectors.toMap(s1 -> ((JSONObject) s1).get(businessIdParam).toString(), s1 -> s1,
-								(e1, e2) -> e1, LinkedHashMap::new));
+								(e1, unused3) -> e1, LinkedHashMap::new));
 				//log.info("businessIdParam :::: " + businessIdParam);
 				//log.info("vehicleBusinessObjects.length() :::: " + vehicleBusinessObjects.length());
 				//log.info("vehicleProcessInstances.size() :::: " + vehicleProcessInstances.size());
@@ -848,7 +848,7 @@ public class InboxService {
     private Long getApplicationServiceSla(Map<String, Long> businessServiceSlaMap, Object data) {
 
         Long currentDate = System.currentTimeMillis(); //current time
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = JsonMapper.builder().configureForJackson2().build();
         Map<String, Object> properties = mapper.convertValue(data, Map.class);
         Map<String, Object> additionalDetails = (Map<String, Object>) properties.get("additionalDetails");
         if (!ObjectUtils.isEmpty(additionalDetails.get("appCreatedDate")) || !Objects.isNull(additionalDetails.get("appCreatedDate"))) {
@@ -876,10 +876,10 @@ public class InboxService {
 		try {
 			response = mapper.convertValue(result, VehicleCustomResponse.class);
 			if(null != response && null != response.getApplicationIdList()) {
-				System.out.println("size ::::  "+response.getApplicationIdList().size());;
+                System.out.println("size ::::  " + response.getApplicationIdList().size());
 				return response.getApplicationIdList();
 			}
-		} catch (IllegalArgumentException e) {
+		} catch (JacksonException | IllegalArgumentException unused4) {
 			throw new CustomException(ErrorConstants.PARSING_ERROR, "Failed to parse response of ProcessInstance");
 		}
 		return new ArrayList<>();
@@ -905,10 +905,10 @@ public class InboxService {
 		try {
 			response = mapper.convertValue(result, VehicleTripDetailResponse.class);
 			if(null != response && null != response.getVehicleTripDetail()) {
-				System.out.println("size ::::  "+response.getVehicleTripDetail().size());;
+                System.out.println("size ::::  " + response.getVehicleTripDetail().size());
 				return response.getVehicleTripDetail();
 			}
-		} catch (IllegalArgumentException e) {
+		} catch (JacksonException | IllegalArgumentException unused5) {
 			throw new CustomException(ErrorConstants.PARSING_ERROR, "Failed to parse response of ProcessInstance");
 		}
 		return new ArrayList<>();
@@ -968,7 +968,7 @@ public class InboxService {
 		VehicleCustomResponse resposne =null;
 		try {
 			resposne = mapper.convertValue(result, VehicleCustomResponse.class);
-		} catch (IllegalArgumentException e) {
+		} catch (JacksonException | IllegalArgumentException unused6) {
 			throw new CustomException(ErrorConstants.PARSING_ERROR, "Failed to parse response of ProcessInstance");
 		}
 		return resposne;
@@ -1050,7 +1050,7 @@ public class InboxService {
         LinkedHashMap responseMap;
         try {
             responseMap = mapper.convertValue(result, LinkedHashMap.class);
-        } catch (IllegalArgumentException e) {
+        } catch (JacksonException | IllegalArgumentException unused7) {
             throw new CustomException(ErrorConstants.PARSING_ERROR, "Failed to parse response of ProcessInstance Count");
         }
         
@@ -1059,7 +1059,7 @@ public class InboxService {
         
         try {
             resutls = (JSONArray) jsonObject.getJSONArray(srvMap.get("dataRoot"));
-        } catch (Exception e) {
+        } catch (Exception unused8) {
             throw new CustomException(ErrorConstants.INVALID_MODULE_DATA,
                     " search api could not find data in dataroot " + srvMap.get("dataRoot"));
         }
@@ -1079,12 +1079,12 @@ public class InboxService {
             String key = keysItr.next();
             Object value = object.get(key);
 
-            if (value instanceof JSONArray) {
-                value = toList((JSONArray) value);
+            if (value instanceof JSONArray array) {
+                value = toList(array);
             }
 
-            else if (value instanceof JSONObject) {
-                value = toMap((JSONObject) value);
+            else if (value instanceof JSONObject nObject) {
+                value = toMap(nObject);
             }
             map.put(key, value);
         }
@@ -1095,12 +1095,12 @@ public class InboxService {
         List<Object> list = new ArrayList<Object>();
         for (int i = 0; i < array.length(); i++) {
             Object value = array.get(i);
-            if (value instanceof JSONArray) {
-                value = toList((JSONArray) value);
+            if (value instanceof JSONArray nArray) {
+                value = toList(nArray);
             }
 
-            else if (value instanceof JSONObject) {
-                value = toMap((JSONObject) value);
+            else if (value instanceof JSONObject object) {
+                value = toMap(object);
             }
             list.add(value);
         }
@@ -1159,7 +1159,7 @@ public class InboxService {
 		LinkedHashMap responseMap;
 		try {
 			responseMap = mapper.convertValue(result, LinkedHashMap.class);
-		} catch (IllegalArgumentException e) {
+		} catch (JacksonException | IllegalArgumentException unused9) {
 			throw new CustomException(ErrorConstants.PARSING_ERROR, "Failed to parse response of ProcessInstance Count");
 		}
 
@@ -1167,7 +1167,7 @@ public class InboxService {
 
 		try {
 			results = (JSONArray) jsonObject.getJSONArray(srvMap.get("dataRoot"));
-		} catch (Exception e) {
+		} catch (Exception unused10) {
 			throw new CustomException(ErrorConstants.INVALID_MODULE_DATA, " search api could not find data in serviceMap " + srvMap.get("dataRoot"));
 		}
 

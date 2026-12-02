@@ -1,7 +1,9 @@
 package com.tarento.analytics.service.impl;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import java.util.Base64;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,7 +66,7 @@ public class RestService {
 
         try {
             ResponseEntity<Object> response = retryTemplate.postForEntity(url, requestEntity);
-            responseNode = new ObjectMapper().convertValue(response.getBody(), JsonNode.class);
+            responseNode = JsonMapper.builder().configureForJackson2().build().convertValue(response.getBody(), JsonNode.class);
             //LOGGER.info("RestTemplate response :- "+responseNode);
 
         } catch (HttpClientErrorException e) {
@@ -98,7 +100,7 @@ public class RestService {
 
         try {
             ResponseEntity<Object> response = retryTemplate.postForEntity(uri,requestEntity);
-            responseNode = new ObjectMapper().convertValue(response.getBody(), JsonNode.class);
+            responseNode = JsonMapper.builder().configureForJackson2().build().convertValue(response.getBody(), JsonNode.class);
             LOGGER.info("RestTemplate response :- "+responseNode);
 
         } catch (HttpClientErrorException e) {
@@ -124,7 +126,7 @@ public class RestService {
         JsonNode responseNode = null;
         try {
             ResponseEntity<Object> response = retryTemplate.getForEntity(uri, headerEntity);
-            responseNode = new ObjectMapper().convertValue(response.getBody(), JsonNode.class);
+            responseNode = JsonMapper.builder().configureForJackson2().build().convertValue(response.getBody(), JsonNode.class);
             LOGGER.info("RestTemplate response :- "+responseNode);
 
         } catch (HttpClientErrorException e) {

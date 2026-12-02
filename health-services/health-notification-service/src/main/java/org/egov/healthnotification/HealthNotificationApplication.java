@@ -1,12 +1,12 @@
 package org.egov.healthnotification;
 
-import org.egov.tracer.config.TracerConfiguration;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Import;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-@Import({ TracerConfiguration.class })
+@Import({ Boot4TracerConfiguration.class })
 @SpringBootApplication
 @EnableScheduling
 public class HealthNotificationApplication {

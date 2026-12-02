@@ -1,9 +1,10 @@
 package org.egov.project.service.enrichment;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.egov.common.contract.models.AuditDetails;
 import java.util.Map;
 import java.util.ArrayList;
@@ -53,7 +54,7 @@ public class ProjectEnrichment {
     // Reused across the cascade; a new mapper per descendant rebuilt Jackson's serializer caches each time.
     // Safe to share: never reconfigured after construction, and valueToTree/convertValue are read-only.
     // Deliberately not the Spring ObjectMapper bean, which is configured differently (see MainConfiguration).
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     /* Enrich Project on Create Request */
     public void enrichProjectOnCreate(ProjectRequest request, List<Project> parentProjects) {
@@ -243,10 +244,10 @@ public class ProjectEnrichment {
                          * Iterate over descendant cycles and update as necessary
                          */
                         for (JsonNode descendantOrAncestorCycleNode : descendantOrAncestorCyclesNode) {
-                            String descendantOrAncestorCycleId = descendantOrAncestorCycleNode.get("id").asText();
+                            String descendantOrAncestorCycleId = descendantOrAncestorCycleNode.get("id").asString();
 
                             for (JsonNode requestCycleNode : requestCyclesNode) {
-                                String requestCycleId = requestCycleNode.get("id").asText();
+                                String requestCycleId = requestCycleNode.get("id").asString();
 
                                 if (descendantOrAncestorCycleId.equals(requestCycleId)) {
                                     /*

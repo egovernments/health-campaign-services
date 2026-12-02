@@ -4,7 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.tarento.analytics.constant.Constants;
 
 import java.time.Instant;
@@ -331,10 +331,10 @@ public class RawResponseTransformer {
             JsonNode stepConfig = mergesConfig.get(step);
 
             String mergeKey = stepConfig.has(Constants.JsonPaths.MERGE_KEY)
-                    ? stepConfig.get(Constants.JsonPaths.MERGE_KEY).asText() : "merged_" + step;
+                    ? stepConfig.get(Constants.JsonPaths.MERGE_KEY).asString() : "merged_" + step;
 
             String mergeType = stepConfig.has(Constants.JsonPaths.MERGE_TYPE)
-                    ? stepConfig.get(Constants.JsonPaths.MERGE_TYPE).asText() : "join";
+                    ? stepConfig.get(Constants.JsonPaths.MERGE_TYPE).asString() : "join";
 
             // Linear merge: combine multiple single-object datasets into one flat result
             if ("linear".equals(mergeType)) {
@@ -353,7 +353,7 @@ public class RawResponseTransformer {
                 JsonNode clearNode = stepConfig.get(Constants.JsonPaths.CLEAR_DATASETS);
                 if (clearNode != null && clearNode.isArray()) {
                     for (JsonNode nameNode : clearNode) {
-                        transformedData.remove(nameNode.asText());
+                        transformedData.remove(nameNode.asString());
                     }
                 }
 
@@ -362,12 +362,12 @@ public class RawResponseTransformer {
             }
 
             // Standard join merge
-            String baseDatasetName = stepConfig.get(Constants.JsonPaths.BASE_DATASET).asText();
-            String joinDatasetName = stepConfig.get(Constants.JsonPaths.JOIN_DATASET).asText();
-            String baseKeyField = stepConfig.get(Constants.JsonPaths.BASE_KEY).asText();
-            String joinKeyField = stepConfig.get(Constants.JsonPaths.JOIN_KEY).asText();
+            String baseDatasetName = stepConfig.get(Constants.JsonPaths.BASE_DATASET).asString();
+            String joinDatasetName = stepConfig.get(Constants.JsonPaths.JOIN_DATASET).asString();
+            String baseKeyField = stepConfig.get(Constants.JsonPaths.BASE_KEY).asString();
+            String joinKeyField = stepConfig.get(Constants.JsonPaths.JOIN_KEY).asString();
             String joinType = stepConfig.has(Constants.JsonPaths.JOIN_TYPE)
-                    ? stepConfig.get(Constants.JsonPaths.JOIN_TYPE).asText() : "left";
+                    ? stepConfig.get(Constants.JsonPaths.JOIN_TYPE).asString() : "left";
 
             Object baseObj = transformedData.get(baseDatasetName);
             if (!(baseObj instanceof List)) {
@@ -408,7 +408,7 @@ public class RawResponseTransformer {
             JsonNode clearNode = stepConfig.get(Constants.JsonPaths.CLEAR_DATASETS);
             if (clearNode != null && clearNode.isArray()) {
                 for (JsonNode nameNode : clearNode) {
-                    String name = nameNode.asText();
+                    String name = nameNode.asString();
                     transformedData.remove(name);
                 }
             }
@@ -453,7 +453,7 @@ public class RawResponseTransformer {
         if (hasDatasets) {
             // Gather named datasets into context with prefixed + flat access
             for (JsonNode dsNode : datasetsNode) {
-                String dsName = dsNode.asText();
+                String dsName = dsNode.asString();
                 Object dsObj = transformedData.get(dsName);
                 if (dsObj == null) {
                     logger.warn("Linear merge step {}: dataset '{}' not found, treating as empty", step, dsName);
@@ -631,10 +631,10 @@ public class RawResponseTransformer {
         List<Map<String, String>> outputMappings = new ArrayList<>(outputMappingsNode.size());
         for (JsonNode mappingNode : outputMappingsNode) {
             Map<String, String> mapping = new LinkedHashMap<>();
-            Iterator<Map.Entry<String, JsonNode>> fields = mappingNode.fields();
+            Iterator<Map.Entry<String, JsonNode>> fields = mappingNode.properties().iterator();
             while (fields.hasNext()) {
                 Map.Entry<String, JsonNode> field = fields.next();
-                mapping.put(field.getKey(), field.getValue().asText());
+                mapping.put(field.getKey(), field.getValue().asString());
             }
             outputMappings.add(mapping);
         }

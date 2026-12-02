@@ -9,10 +9,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import digit.models.coremodels.mdms.MasterDetail;
 import digit.models.coremodels.mdms.MdmsCriteria;
 import digit.models.coremodels.mdms.MdmsCriteriaReq;
@@ -30,6 +30,7 @@ import org.egov.transformer.models.boundary.BoundarySearchResponse;
 import org.egov.transformer.models.boundary.EnrichedBoundary;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
+import tools.jackson.core.JacksonException;
 
 import static org.egov.transformer.Constants.INTERNAL_SERVER_ERROR;
 import static org.egov.transformer.Constants.MDMS_RESPONSE;
@@ -171,7 +172,7 @@ public class ProjectService {
 
         try {
             log.info(objectMapper.writeValueAsString(request));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new RuntimeException(e);
         }
         ProjectResponse response;
@@ -240,14 +241,14 @@ public class ProjectService {
         MdmsCriteriaReq serviceRegistry = getMdmsRequest(requestInfo, tenantId, name, moduleName, filter);
         try {
             return mdmsService.fetchConfig(serviceRegistry, JsonNode.class).get(MDMS_RESPONSE);
-        } catch (Exception e) {
+        } catch (Exception unused1) {
             throw new CustomException(INTERNAL_SERVER_ERROR, "Error while fetching mdms config");
         }
     }
 
     private List<String> convertToProjectTypeList(JsonNode jsonNode) {
         JsonNode projectTypesNode = jsonNode.get(transformerProperties.getMdmsModule()).withArray(PROJECT_TYPES);
-        return new ObjectMapper().convertValue(projectTypesNode, new TypeReference<List<String>>() {
+        return JsonMapper.builder().configureForJackson2().build().convertValue(projectTypesNode, new TypeReference<List<String>>() {
         });
     }
 

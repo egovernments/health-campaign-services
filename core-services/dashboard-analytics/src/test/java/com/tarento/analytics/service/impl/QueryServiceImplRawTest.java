@@ -20,9 +20,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dao.ElasticSearchDao;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.PaginationDto;
@@ -86,7 +86,7 @@ class QueryServiceImplRawTest {
 				baseRequest(), queryConfig(), "stock-index-v1", "");
 
 		assertEquals(10000, query.get("size").asInt(), "the configured cap must still be honoured");
-		assertEquals("Data.facilityId", query.get("_source").get(0).asText());
+		assertEquals("Data.facilityId", query.get("_source").get(0).asString());
 		assertFalse(query.has("sort"), "no sort should appear unless one was asked for");
 		assertFalse(query.has("search_after"));
 		assertFalse(query.has("track_total_hits"));
@@ -125,9 +125,9 @@ class QueryServiceImplRawTest {
 		JsonNode filters = query.get("query").get("bool").get("filter");
 		assertEquals(2, filters.size());
 		assertEquals("RETURNED",
-				filters.get(0).get("term").get("Data.additionalDetails.stockEntryType.keyword").asText());
+				filters.get(0).get("term").get("Data.additionalDetails.stockEntryType.keyword").asString());
 		assertEquals("IN_TRANSIT",
-				filters.get(1).get("term").get("Data.additionalDetails.status.keyword").asText());
+				filters.get(1).get("term").get("Data.additionalDetails.status.keyword").asString());
 	}
 
 	@Test
@@ -159,7 +159,7 @@ class QueryServiceImplRawTest {
 				request, queryConfig(), "stock-index-v1", "");
 
 		assertEquals(2, query.get("search_after").size());
-		assertEquals("stock-42", query.get("search_after").get(1).asText());
+		assertEquals("stock-42", query.get("search_after").get(1).asString());
 		assertFalse(query.has("from"), "continuation paging must not fall back to offset paging");
 	}
 

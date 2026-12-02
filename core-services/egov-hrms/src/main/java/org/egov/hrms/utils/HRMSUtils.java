@@ -60,7 +60,7 @@ public class HRMSUtils {
 						i = 0;
 				}
 			}
-		}catch(Exception e) {
+		}catch(Exception unused1) {
 			password.append("123456");
 		}
 

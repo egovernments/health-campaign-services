@@ -445,7 +445,7 @@ public class IdGenerationService {
                 idFormat = idFormat.replace("[tenant_id]", idRequest.getTenantId().replace(".", "_"));
                 idFormat = idFormat.replace("[TENANT_ID]", idRequest.getTenantId().replace(".", "_").toUpperCase());
             }
-        }catch (Exception ex){
+        }catch (Exception unused1){
             if (ObjectUtils.isEmpty(idFormat)) {
                 throw new CustomException("IDGEN_FORMAT_ERROR", "Blank format is not allowed");
             }
@@ -540,7 +540,7 @@ public class IdGenerationService {
             currentFinancialYear = preYear + "-" + postYear;
             return currentFinancialYear;
 
-        } catch (Exception e) {
+        } catch (Exception unused2) {
 
             throw new CustomException("INVALID_FORMAT", "Error while generating financial year in provided format. Given format invalid.");
             //throw new InvalidIDFormatException(propertiesManager.getInvalidIdFormat(), requestInfo);
@@ -567,7 +567,7 @@ public class IdGenerationService {
             String formattedDate = formatter.format(date);
             return formattedDate;
 
-        } catch (Exception e) {
+        } catch (Exception unused3) {
 
             throw new CustomException("INVALID_FORMAT", "Error while generating current year in provided format. Given format invalid.");
             //throw new InvalidIDFormatException(propertiesManager.getInvalidIdFormat(), requestInfo);
@@ -588,7 +588,7 @@ public class IdGenerationService {
         int length = 2;// default digits length
         try {
             Pattern.compile(regex);
-        } catch (Exception e) {
+        } catch (Exception unused4) {
             throw new CustomException("INVALID_REGEX", "Random text could not be generated. Invalid regex provided.");
             //throw new InvalidIDFormatException(propertiesManager.getInvalidIdFormat(), requestInfo);
         }
@@ -666,7 +666,7 @@ public class IdGenerationService {
                     }
                     else if(sequenceList.isEmpty() && !autoCreateNewSeqFlag)
                         throw new CustomException("SEQ_DOES_NOT_EXIST","auto creation of seq is not allowed in DB");
-                }catch(Exception e) {
+                }catch(Exception unused5) {
                     throw new CustomException("ERROR_CREATING_SEQ","Error occurred while auto creating seq in DB");
                 }
             }else{

@@ -1,8 +1,8 @@
 package org.egov.processor.util;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.processor.config.Configuration;
 import org.egov.processor.repository.ServiceRequestRepository;
@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.core.JacksonException;
 
 import java.io.File;
 import java.io.IOException;
@@ -156,7 +157,7 @@ public class FilestoreUtil {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         try {
             body.add("file", new HttpEntity<>(multipartFile.getBytes(), createHttpHeaders(multipartFile.getName())));
-        } catch (IOException e) {
+        } catch (IOException unused1) {
             throw new CustomException(NOT_ABLE_TO_CONVERT_MULTIPARTFILE_TO_BYTESTREAM_CODE, NOT_ABLE_TO_CONVERT_MULTIPARTFILE_TO_BYTESTREAM_MESSAGE);
         }
         body.add(TENANTID, tenantId);
@@ -171,16 +172,16 @@ public class FilestoreUtil {
      * @return The file store ID of the uploaded file.
      */
     public String fetchFilestoreIdFromResponse(ResponseEntity<String> responseEntity) {
-        ObjectMapper objectMapper = new ObjectMapper();
+        ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
         JsonNode rootNode;
         try {
             rootNode = objectMapper.readTree(responseEntity.getBody());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error(e.getMessage());
             throw new CustomException("FILESTORE_EXCEPTION", "File Store response can not parsed!!!");
         }
 
-        String fileStoreId = rootNode.get(FILES).get(0).get(FILESTORE_ID).asText();
+        String fileStoreId = rootNode.get(FILES).get(0).get(FILESTORE_ID).asString();
         System.out.println("FileStoreId: " + fileStoreId);
         return fileStoreId;
     }

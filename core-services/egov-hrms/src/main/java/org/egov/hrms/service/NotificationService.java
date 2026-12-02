@@ -220,7 +220,7 @@ public class NotificationService {
 			// Create email requests from the employee details provided in the employeeRequest.
 			List<EmailRequest> emailRequests = notificationUtil.createEmailRequest(employeeRequest, messageTemplate);
 			notificationUtil.sendEmail(emailRequests);
-		} catch (Exception e) {
+		} catch (Exception unused1) {
 			log.error("Error processing email notification for given employees");
 		}
 	}

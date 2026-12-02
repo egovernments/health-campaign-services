@@ -1,6 +1,6 @@
 package org.egov.excelingestion.repository;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.excelingestion.config.ErrorConstants;
 import org.egov.excelingestion.exception.CustomExceptionHandler;
 import org.egov.tracer.model.CustomException;

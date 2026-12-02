@@ -1,8 +1,8 @@
 package org.egov.servicerequest.repository.rowmapper;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import digit.models.coremodels.AuditDetails;
 import org.apache.commons.lang.StringUtils;
 import org.egov.servicerequest.web.models.AttributeDefinition;
@@ -14,8 +14,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
+import tools.jackson.core.JacksonException;
 
-import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -106,7 +106,7 @@ public class ServiceDefinitionRowMapper implements ResultSetExtractor<List<Servi
                 additionalDetail = mapper.readTree(pGobject.getValue());
             }
         }
-        catch (IOException e){
+        catch (JacksonException unused1){
             throw new CustomException("PARSING_ERROR","Failed to parse additionalDetail object");
         }
         return additionalDetail;
@@ -118,7 +118,7 @@ public class ServiceDefinitionRowMapper implements ResultSetExtractor<List<Servi
                 return null;
             else
                 return mapper.readTree(pGobject.getValue());
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new CustomException("SERVER_ERROR", "Exception occurred while parsing the additionalDetail json : " + e
                     .getMessage());
         }
@@ -132,7 +132,7 @@ public class ServiceDefinitionRowMapper implements ResultSetExtractor<List<Servi
                 return mapper.readValue(pGobject.getValue(), new TypeReference<List<String>>() {
                 });
 
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new CustomException("SERVER_ERROR", "Exception occurred while parsing the receiver json : " + e
                     .getMessage());
         }

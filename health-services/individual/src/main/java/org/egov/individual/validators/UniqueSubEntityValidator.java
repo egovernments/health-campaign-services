@@ -54,7 +54,7 @@ public class UniqueSubEntityValidator implements Validator<IndividualBulkRequest
                                     address.stream()
                                             .filter(ad -> ad.getId().equals(id)).count() > 1
                             ).collect(Collectors.toList());
-                            duplicates.forEach( duplicate -> {
+                            duplicates.forEach( unused1 -> {
                                 Error error = getErrorForUniqueSubEntity();
                                 populateErrorDetails(individual, error, errorDetailsMap);
                             });
@@ -75,7 +75,7 @@ public class UniqueSubEntityValidator implements Validator<IndividualBulkRequest
                                 skills.stream()
                                         .filter(idt -> idt.getType().equals(id)).count() > 1
                         ).collect(Collectors.toList());
-                        duplicates.forEach(duplicate -> {
+                        duplicates.forEach(unused2 -> {
                             Error error = getErrorForUniqueSubEntity();
                             populateErrorDetails(individual, error, errorDetailsMap);
                         });
@@ -116,7 +116,7 @@ public class UniqueSubEntityValidator implements Validator<IndividualBulkRequest
                             identifiers.stream()
                                     .filter(idt -> id != null && id.equals(idt.getIdentifierType())).count() > 1
                     ).collect(Collectors.toList());
-                    duplicates.forEach( duplicate -> {
+                    duplicates.forEach( unused3 -> {
                         Error error = getErrorForUniqueSubEntity();
                         populateErrorDetails(individual, error, errorDetailsMap);
                     });

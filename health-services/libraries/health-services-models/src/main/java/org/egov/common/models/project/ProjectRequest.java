@@ -12,6 +12,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.egov.common.contract.request.RequestInfo;
 import org.springframework.validation.annotation.Validated;
 
@@ -39,6 +40,7 @@ public class ProjectRequest   {
     private List<Project> projects = new ArrayList<>();
 
     @JsonProperty("isCascadingProjectDateUpdate")
+    @Setter(onMethod_ = @JsonProperty("isCascadingProjectDateUpdate"))
     @Valid
     private boolean isCascadingProjectDateUpdate = false;
 

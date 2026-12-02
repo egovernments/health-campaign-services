@@ -1,15 +1,16 @@
 package org.egov.egovsurveyservices.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.SerializationFeature;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.egov.tracer.config.TracerConfiguration;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
@@ -17,7 +18,7 @@ import java.util.TimeZone;
 
 @Component
 @Data
-@Import({TracerConfiguration.class})
+@Import({Boot4TracerConfiguration.class})
 @NoArgsConstructor
 @AllArgsConstructor
 public class SSConfiguration {
@@ -31,10 +32,12 @@ public class SSConfiguration {
     }
 
     @Bean
-    @Autowired
-    public MappingJackson2HttpMessageConverter jacksonConverter(ObjectMapper objectMapper) {
-        MappingJackson2HttpMessageConverter converter = new MappingJackson2HttpMessageConverter();
-        converter.setObjectMapper(objectMapper);
+    public JsonMapperBuilderCustomizer emptyBeanSerializationCustomizer() {
+        return builder -> builder.disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
+    }
+    @Bean
+    public JacksonJsonHttpMessageConverter jacksonConverter(JsonMapper objectMapper) {
+        JacksonJsonHttpMessageConverter converter = new JacksonJsonHttpMessageConverter(objectMapper);
         return converter;
     }
 

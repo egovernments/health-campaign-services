@@ -125,7 +125,7 @@ public class HouseholdMemberRepository extends GenericRepository<HouseholdMember
      * @return SearchResponse<HouseholdMember> A response object containing the list of household members and total count.
      */
     public SearchResponse<HouseholdMember> findById(String tenantId, List<String> ids, String columnName, Boolean includeDeleted) throws InvalidTenantIdException {
-        List<HouseholdMember> objFound = new ArrayList<>();;
+        List<HouseholdMember> objFound = new ArrayList<>();
         try {
             objFound = findInCache(tenantId, ids);
             if (!includeDeleted) {

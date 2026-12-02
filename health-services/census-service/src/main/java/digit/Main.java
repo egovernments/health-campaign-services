@@ -1,13 +1,13 @@
 package digit;
 
 
-import org.egov.tracer.config.TracerConfiguration;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 
-@Import({ TracerConfiguration.class })
+@Import({ Boot4TracerConfiguration.class })
 @SpringBootApplication
 @ComponentScan(basePackages = { "digit", "digit.web.controllers" , "digit.config"})
 public class Main {

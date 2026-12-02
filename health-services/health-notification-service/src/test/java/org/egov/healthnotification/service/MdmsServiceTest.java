@@ -9,8 +9,9 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import org.egov.common.http.client.ServiceRequestClient;
 import org.egov.healthnotification.config.HealthNotificationProperties;
@@ -35,7 +36,7 @@ class MdmsServiceTest {
     @Mock
     private HealthNotificationProperties properties;
 
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = JsonMapper.builder().configureForJackson2().build();
 
     private void setupMdmsProperties() {
         when(properties.getMdmsHost()).thenReturn("http://mdms");

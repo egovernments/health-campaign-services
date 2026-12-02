@@ -4,8 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.contract.models.AuditDetails;
 import org.egov.common.models.core.AdditionalFields;
 import org.egov.common.models.referralmanagement.Referral;
@@ -13,6 +12,7 @@ import org.egov.common.models.referralmanagement.sideeffect.SideEffect;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 
 @Component
 public class ReferralRowMapper implements RowMapper<Referral> {
@@ -104,7 +104,7 @@ public class ReferralRowMapper implements RowMapper<Referral> {
                     .projectId(resultSet.getString("projectid"))
                     .reasons(resultSet.getString("reasons") == null ? null : objectMapper.readValue(resultSet.getString("reasons"), ArrayList.class))
                     .build();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // Wrap JsonProcessingException into RuntimeException
             throw new RuntimeException(e);
         }

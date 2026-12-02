@@ -54,7 +54,7 @@ class IndividualBulkPerfLocalIT {
         try {
             lenient().when(util.replaceSchemaPlaceholder(anyString(), anyString()))
                     .thenAnswer(inv -> ((String) inv.getArgument(0)).replace(SCHEMA_REPLACE_STRING, "public"));
-        } catch (Exception ignored) { }
+        } catch (Exception unused1) { }
 
         @SuppressWarnings("unchecked")
         RedisTemplate<String, Object> redis = mock(RedisTemplate.class);

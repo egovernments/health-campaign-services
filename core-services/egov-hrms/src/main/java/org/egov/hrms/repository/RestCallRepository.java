@@ -10,8 +10,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -53,7 +52,6 @@ public class RestCallRepository {
 
 	public <T> T fetchResult(StringBuilder uri, Object request, Class
 			<T> clazz) {
-		objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
 		T response;
 		try {
 			response = restTemplate.postForObject(uri.toString(), request, clazz);

@@ -170,7 +170,7 @@ public class NotificationUtil {
         String res = restTemplate.postForObject(builder.toString(), body, String.class);
 
         if(StringUtils.isEmpty(res)){
-            log.error("URL_SHORTENING_ERROR","Unable to shorten url: "+actualURL); ;
+            log.error("URL_SHORTENING_ERROR","Unable to shorten url: "+actualURL);
             return actualURL;
         }
         else return res;

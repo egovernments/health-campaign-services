@@ -1,12 +1,12 @@
 package org.egov.excelingestion.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.excelingestion.config.ErrorConstants;
 import org.egov.excelingestion.config.ExcelIngestionConfig;
 import org.egov.excelingestion.exception.CustomExceptionHandler;
 import org.egov.tracer.config.TracerProperties;
-import org.egov.tracer.http.RestTemplateLoggingInterceptor;
+import org.egov.common.tracer.RestTemplateLoggingInterceptor;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.*;
 import org.springframework.http.converter.FormHttpMessageConverter;

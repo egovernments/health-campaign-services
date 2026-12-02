@@ -15,10 +15,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.PaginationDto;
 import com.tarento.analytics.dto.RangeFilter;
@@ -39,23 +39,23 @@ class RawQueryEnhancerTest {
 		enhancer = new RawQueryEnhancer();
 	}
 
-	private ObjectNode configuredQuery() throws JsonProcessingException {
+	private ObjectNode configuredQuery() throws JacksonException {
 		return (ObjectNode) MAPPER.readTree(CONFIGURED_QUERY);
 	}
 
 	/** A document-returning query whose projection bounds the fields a caller may name. */
-	private JsonNode documentQueryConfig() throws JsonProcessingException {
+	private JsonNode documentQueryConfig() throws JacksonException {
 		return MAPPER.readTree("{\"transformData\":\"rawDocuments\",\"aggrQuery\":"
 				+ "\"{\\\"size\\\":10000,\\\"_source\\\":[\\\"Data.facilityId\\\",\\\"Data.dateOfEntry\\\","
 				+ "\\\"Data.id\\\",\\\"Data.additionalDetails.status\\\",\\\"Data.additionalDetails.stockEntryType\\\",\\\"Data.valid\\\"]}\"}");
 	}
 
 	/** A document query that declares no projection, so no field restriction can be inferred. */
-	private JsonNode unprojectedQueryConfig() throws JsonProcessingException {
+	private JsonNode unprojectedQueryConfig() throws JacksonException {
 		return MAPPER.readTree("{\"transformData\":\"rawDocuments\"}");
 	}
 
-	private JsonNode aggregationQueryConfig() throws JsonProcessingException {
+	private JsonNode aggregationQueryConfig() throws JacksonException {
 		return MAPPER.readTree("{\"transformData\":\"termsAggregation\"}");
 	}
 
@@ -200,8 +200,8 @@ class RawQueryEnhancerTest {
 
 		JsonNode sort = query.get("sort");
 		assertEquals(2, sort.size(), "the caller's key plus the appended tiebreaker");
-		assertEquals("desc", sort.get(0).get("Data.dateOfEntry").get("order").asText());
-		assertEquals("desc", sort.get(1).get("Data.id.keyword").get("order").asText(),
+		assertEquals("desc", sort.get(0).get("Data.dateOfEntry").get("order").asString());
+		assertEquals("desc", sort.get(1).get("Data.id.keyword").get("order").asString(),
 				"the tiebreaker follows the primary direction so paging reads in one order");
 	}
 
@@ -214,7 +214,7 @@ class RawQueryEnhancerTest {
 
 		enhancer.applyPagination(query, pagination, NO_RESTRICTION);
 
-		assertEquals("asc", query.get("sort").get(0).get("Data.dateOfEntry").get("order").asText());
+		assertEquals("asc", query.get("sort").get(0).get("Data.dateOfEntry").get("order").asString());
 	}
 
 	@Test
@@ -229,7 +229,7 @@ class RawQueryEnhancerTest {
 		JsonNode sort = query.get("sort");
 		assertEquals(2, sort.size());
 		assertTrue(sort.get(1).has("Data.id.keyword"));
-		assertEquals("desc", sort.get(1).get("Data.id.keyword").get("order").asText(),
+		assertEquals("desc", sort.get(1).get("Data.id.keyword").get("order").asString(),
 				"tiebreaker should follow the primary sort direction");
 	}
 
@@ -257,7 +257,7 @@ class RawQueryEnhancerTest {
 
 		assertEquals(2, query.get("search_after").size());
 		assertEquals(1735689600000L, query.get("search_after").get(0).asLong());
-		assertEquals("stock-7", query.get("search_after").get(1).asText());
+		assertEquals("stock-7", query.get("search_after").get(1).asString());
 	}
 
 	@Test
@@ -410,7 +410,7 @@ class RawQueryEnhancerTest {
 
 		JsonNode filter = query.get("query").get("bool").get("filter");
 		assertEquals(1, filter.size());
-		assertEquals("IN_TRANSIT", filter.get(0).get("term").get("Data.additionalDetails.status.keyword").asText());
+		assertEquals("IN_TRANSIT", filter.get(0).get("term").get("Data.additionalDetails.status.keyword").asString());
 	}
 
 	@Test
@@ -425,7 +425,7 @@ class RawQueryEnhancerTest {
 		JsonNode terms = query.get("query").get("bool").get("filter").get(0)
 				.get("terms").get("Data.additionalDetails.stockEntryType.keyword");
 		assertEquals(2, terms.size());
-		assertEquals("RETURNED", terms.get(0).asText());
+		assertEquals("RETURNED", terms.get(0).asString());
 	}
 
 	@Test
@@ -468,7 +468,7 @@ class RawQueryEnhancerTest {
 
 		JsonNode filter = query.get("query").get("bool").get("filter");
 		assertEquals(1, filter.size());
-		assertEquals("yes", filter.get(0).get("term").get("Data.valid").asText());
+		assertEquals("yes", filter.get(0).get("term").get("Data.valid").asString());
 	}
 
 	@Test
@@ -483,7 +483,7 @@ class RawQueryEnhancerTest {
 
 		JsonNode filter = query.get("query").get("bool").get("filter");
 		assertEquals(2, filter.size());
-		assertEquals("C-1", filter.get(0).get("term").get("Data.campaignNumber.keyword").asText());
+		assertEquals("C-1", filter.get(0).get("term").get("Data.campaignNumber.keyword").asString());
 	}
 
 	@Test

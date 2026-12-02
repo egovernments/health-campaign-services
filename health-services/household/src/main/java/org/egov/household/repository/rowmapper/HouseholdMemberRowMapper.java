@@ -3,17 +3,18 @@ package org.egov.household.repository.rowmapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.egov.common.contract.models.AuditDetails;
 import org.egov.common.models.core.AdditionalFields;
 import org.egov.common.models.household.HouseholdMember;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 
 @Component
 public class HouseholdMemberRowMapper implements RowMapper<HouseholdMember> {
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     @Override
     public HouseholdMember mapRow(ResultSet resultSet, int i) throws SQLException {
@@ -46,7 +47,7 @@ public class HouseholdMemberRowMapper implements RowMapper<HouseholdMember> {
                     .auditDetails(auditDetails)
                     .clientAuditDetails(clientAuditDetails)
                     .build();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new SQLException(e);
         }
 

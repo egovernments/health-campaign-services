@@ -1,6 +1,6 @@
 package digit.kafka;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import digit.repository.CensusRepository;
 import digit.service.CensusService;
 import digit.service.enrichment.CensusEnrichment;

@@ -14,9 +14,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.StockSummaryRequest;
 
 /**
@@ -58,9 +58,9 @@ class StockSummaryAggregationTest {
 		assertTrue(aggs.has(StockSummaryAggregation.AGG_BY_FACILITY));
 		assertTrue(aggs.has(StockSummaryAggregation.AGG_BY_TRANSACTING_FACILITY));
 		assertEquals(StockSummaryAggregation.FIELD_FACILITY,
-				aggs.get(StockSummaryAggregation.AGG_BY_FACILITY).get("terms").get("field").asText());
+				aggs.get(StockSummaryAggregation.AGG_BY_FACILITY).get("terms").get("field").asString());
 		assertEquals(StockSummaryAggregation.FIELD_TRANSACTING_FACILITY,
-				aggs.get(StockSummaryAggregation.AGG_BY_TRANSACTING_FACILITY).get("terms").get("field").asText());
+				aggs.get(StockSummaryAggregation.AGG_BY_TRANSACTING_FACILITY).get("terms").get("field").asString());
 	}
 
 	@Test
@@ -125,11 +125,11 @@ class StockSummaryAggregationTest {
 		JsonNode issuedOut = measures.get("issuedOut");
 		JsonNode must = issuedOut.get("filter").get("bool").get("must");
 		assertEquals(3, must.size(), "entry type, status and event type");
-		assertEquals("ISSUED", must.get(0).get("term").get(StockSummaryAggregation.FIELD_ENTRY_TYPE).asText());
+		assertEquals("ISSUED", must.get(0).get("term").get(StockSummaryAggregation.FIELD_ENTRY_TYPE).asString());
 		assertEquals(2, must.get(1).get("terms").get(StockSummaryAggregation.FIELD_STATUS).size());
-		assertEquals("DISPATCHED", must.get(2).get("term").get(StockSummaryAggregation.FIELD_EVENT_TYPE).asText());
+		assertEquals("DISPATCHED", must.get(2).get("term").get(StockSummaryAggregation.FIELD_EVENT_TYPE).asString());
 		assertEquals(StockSummaryAggregation.FIELD_QUANTITY,
-				issuedOut.get("aggs").get("qty").get("sum").get("field").asText());
+				issuedOut.get("aggs").get("qty").get("sum").get("field").asString());
 
 		// A returned transaction always has the facility field as its sender, so it is not narrowed
 		// by event type the way an issue is.

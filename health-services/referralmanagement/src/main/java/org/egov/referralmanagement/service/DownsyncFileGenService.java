@@ -1,10 +1,11 @@
 package org.egov.referralmanagement.service;
 
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.StreamWriteFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -15,7 +16,7 @@ import org.egov.referralmanagement.repository.DownsyncGenerationJobRepository;
 import org.egov.referralmanagement.service.DownsyncS3Service.S3Result;
 import org.egov.referralmanagement.web.models.LocalityDownsyncCriteria;
 import org.egov.tracer.config.TracerProperties;
-import org.egov.tracer.http.RestTemplateLoggingInterceptor;
+import org.egov.common.tracer.RestTemplateLoggingInterceptor;
 import org.egov.tracer.model.CustomException;
 import org.postgresql.util.PGobject;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClientException;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.core.JacksonException;
 
 import java.io.IOException;
 import java.sql.PreparedStatement;
@@ -549,12 +551,12 @@ public class DownsyncFileGenService {
                     },
                     (ResultSet rs) -> {
                         try {
-                            JsonGenerator gen = objectMapper.getFactory().createGenerator(gzip);
-                            gen.disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET);
+                            JsonGenerator gen = objectMapper.writer().without(tools.jackson.core.StreamWriteFeature.AUTO_CLOSE_TARGET).createGenerator(gzip);
+
                             try {
                                 while (rs.next()) {
                                     gen.writeStartObject();
-                                    gen.writeStringField("_t", typeTag);
+                                    gen.writeStringProperty("_t", typeTag);
                                     writeTypedRow(gen, rs, typeTag);
                                     gen.writeEndObject();
                                     gen.writeRaw('\n');
@@ -564,7 +566,7 @@ public class DownsyncFileGenService {
                                 gen.flush();
                                 gen.close();
                             }
-                        } catch (IOException | SQLException e) {
+                        } catch ( JacksonException |IOException | SQLException e) {
                             throw new CustomException(typeTag + "_STREAM_ERROR",
                                     "Failed to stream entity type '" + typeTag + "' to NDJSON output. Cause: " + e.getMessage());
                         }
@@ -612,9 +614,9 @@ public class DownsyncFileGenService {
 
         String addrId = rs.getString("aid");
         if (addrId == null) {
-            gen.writeNullField("address");
+            gen.writeNullProperty("address");
         } else {
-            gen.writeFieldName("address");
+            gen.writeName("address");
             gen.writeStartObject();
             ws(gen, "id",               rs, "aid");
             ws(gen, "clientReferenceId", rs, "aclientreferenceid");
@@ -660,7 +662,7 @@ public class DownsyncFileGenService {
         ws(gen, "userId",           rs, "userId");
         ws(gen, "userUuid",         rs, "userUuid");
 
-        gen.writeFieldName("name");
+        gen.writeName("name");
         gen.writeStartObject();
         ws(gen, "givenName",   rs, "givenName");
         ws(gen, "familyName",  rs, "familyName");
@@ -668,8 +670,8 @@ public class DownsyncFileGenService {
         gen.writeEndObject();
 
         java.sql.Date dob = rs.getDate("dateOfBirth");
-        if (dob == null) gen.writeNullField("dateOfBirth");
-        else gen.writeStringField("dateOfBirth", dob.toLocalDate().format(DOB_FMT));
+        if (dob == null) gen.writeNullProperty("dateOfBirth");
+        else gen.writeStringProperty("dateOfBirth", dob.toLocalDate().format(DOB_FMT));
 
         ws(gen, "gender",            rs, "gender");
         ws(gen, "bloodGroup",        rs, "bloodGroup");
@@ -744,13 +746,13 @@ public class DownsyncFileGenService {
 
         String sideEffectId = rs.getString("sideEffectId");
         if (sideEffectId != null) {
-            gen.writeFieldName("sideEffect");
+            gen.writeName("sideEffect");
             gen.writeStartObject();
             ws(gen, "id",               rs, "sideEffectId");
             ws(gen, "clientReferenceId", rs, "sideEffectClientReferenceId");
             gen.writeEndObject();
         } else {
-            gen.writeNullField("sideEffect");
+            gen.writeNullProperty("sideEffect");
         }
 
         wAudit(gen, rs);
@@ -817,8 +819,8 @@ public class DownsyncFileGenService {
                 },
                 (ResultSet rs) -> {
                     try {
-                        JsonGenerator gen = objectMapper.getFactory().createGenerator(gzip);
-                        gen.disable(JsonGenerator.Feature.AUTO_CLOSE_TARGET);
+                        JsonGenerator gen = objectMapper.writer().without(tools.jackson.core.StreamWriteFeature.AUTO_CLOSE_TARGET).createGenerator(gzip);
+
                         try {
                             List<Map<String, Object>> buffer = new ArrayList<>(CURSOR_FETCH_SIZE);
                             while (rs.next()) {
@@ -839,7 +841,7 @@ public class DownsyncFileGenService {
                             gen.flush();
                             gen.close();
                         }
-                    } catch (IOException | SQLException e) {
+                    } catch ( JacksonException |IOException | SQLException e) {
                         throw new CustomException("INDIVIDUAL_STREAM_ERROR",
                                 "Failed to buffer or write INDIVIDUAL rows during NDJSON generation. Cause: " + e.getMessage());
                     }
@@ -905,7 +907,7 @@ public class DownsyncFileGenService {
             Map<String, Object> row = batch.get(targets.get(j));
             JsonNode dec = decrypted.get(j);
             if (dec.has("mobileNumber"))
-                row.put("mobileNumber", dec.get("mobileNumber").asText(null));
+                row.put("mobileNumber", dec.get("mobileNumber").asString(null));
             if (dec.has("identifiers"))
                 row.put("identifiers_json", dec.get("identifiers").toString());
         }
@@ -927,7 +929,7 @@ public class DownsyncFileGenService {
         if (json == null) return null;
         try {
             return objectMapper.readTree(json);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new CustomException("IDENTIFIERS_JSON_PARSE_ERROR",
                     "Failed to parse identifiers_json column value as JSON array. " +
                     "Raw value starts with: '" + json.substring(0, Math.min(json.length(), 100)) + "'. Cause: " + e.getMessage());
@@ -938,7 +940,7 @@ public class DownsyncFileGenService {
         if (identifiers == null || !identifiers.isArray()) return false;
         for (JsonNode id : identifiers) {
             JsonNode v = id.get("identifierId");
-            if (v != null && isCipherText(v.asText(null))) return true;
+            if (v != null && isCipherText(v.asString(null))) return true;
         }
         return false;
     }
@@ -947,7 +949,7 @@ public class DownsyncFileGenService {
             throws IOException {
         for (Map<String, Object> row : buffer) {
             gen.writeStartObject();
-            gen.writeStringField("_t", "INDIVIDUAL");
+            gen.writeStringProperty("_t", "INDIVIDUAL");
             writeIndividualFromMap(gen, row);
             gen.writeEndObject();
             gen.writeRaw('\n');
@@ -962,7 +964,7 @@ public class DownsyncFileGenService {
         wsm(gen, "userId",            row, "userId");
         wsm(gen, "userUuid",          row, "userUuid");
 
-        gen.writeFieldName("name");
+        gen.writeName("name");
         gen.writeStartObject();
         wsm(gen, "givenName",  row, "givenName");
         wsm(gen, "familyName", row, "familyName");
@@ -970,8 +972,8 @@ public class DownsyncFileGenService {
         gen.writeEndObject();
 
         Object dob = row.get("dateOfBirth");
-        if (dob == null) gen.writeNullField("dateOfBirth");
-        else gen.writeStringField("dateOfBirth", ((java.sql.Date) dob).toLocalDate().format(DOB_FMT));
+        if (dob == null) gen.writeNullProperty("dateOfBirth");
+        else gen.writeStringProperty("dateOfBirth", ((java.sql.Date) dob).toLocalDate().format(DOB_FMT));
 
         wsm(gen, "gender",             row, "gender");
         wsm(gen, "bloodGroup",         row, "bloodGroup");
@@ -991,7 +993,7 @@ public class DownsyncFileGenService {
         wjsonm(gen, "identifiers",     row, "identifiers_json");
         wjsonm(gen, "skills",          row, "skills_json");
 
-        gen.writeFieldName("auditDetails");
+        gen.writeName("auditDetails");
         gen.writeStartObject();
         wsm(gen, "createdBy",        row, "createdBy");
         wlm(gen, "createdTime",      row, "createdTime");
@@ -999,7 +1001,7 @@ public class DownsyncFileGenService {
         wlm(gen, "lastModifiedTime", row, "lastModifiedTime");
         gen.writeEndObject();
 
-        gen.writeFieldName("clientAuditDetails");
+        gen.writeName("clientAuditDetails");
         gen.writeStartObject();
         wsm(gen, "createdBy",        row, "clientCreatedBy");
         wlm(gen, "createdTime",      row, "clientCreatedTime");
@@ -1013,47 +1015,47 @@ public class DownsyncFileGenService {
     private void wsm(JsonGenerator gen, String field, Map<String, Object> row, String col)
             throws IOException {
         Object v = row.get(col);
-        if (v == null) gen.writeNullField(field);
-        else gen.writeStringField(field, (String) v);
+        if (v == null) gen.writeNullProperty(field);
+        else gen.writeStringProperty(field, (String) v);
     }
 
     private void wlm(JsonGenerator gen, String field, Map<String, Object> row, String col)
             throws IOException {
         Object v = row.get(col);
-        if (v == null) gen.writeNullField(field);
-        else gen.writeNumberField(field, ((Number) v).longValue());
+        if (v == null) gen.writeNullProperty(field);
+        else gen.writeNumberProperty(field, ((Number) v).longValue());
     }
 
     private void wim(JsonGenerator gen, String field, Map<String, Object> row, String col)
             throws IOException {
         Object v = row.get(col);
-        if (v == null) gen.writeNullField(field);
-        else gen.writeNumberField(field, ((Number) v).intValue());
+        if (v == null) gen.writeNullProperty(field);
+        else gen.writeNumberProperty(field, ((Number) v).intValue());
     }
 
     private void wbm(JsonGenerator gen, String field, Map<String, Object> row, String col)
             throws IOException {
         Object v = row.get(col);
-        if (v == null) gen.writeNullField(field);
-        else gen.writeBooleanField(field, (Boolean) v);
+        if (v == null) gen.writeNullProperty(field);
+        else gen.writeBooleanProperty(field, (Boolean) v);
     }
 
     private void wjsonm(JsonGenerator gen, String field, Map<String, Object> row, String col)
             throws IOException {
         Object val = row.get(col);
         if (val == null) {
-            gen.writeNullField(field);
+            gen.writeNullProperty(field);
         } else if (val instanceof PGobject pg) {
-            gen.writeFieldName(field);
+            gen.writeName(field);
             String v = pg.getValue();
             if (v != null) gen.writeRawValue(v);
             else gen.writeNull();
         } else if (val instanceof String s) {
             // identifiers_json patched in-place as String after decrypt
-            gen.writeFieldName(field);
+            gen.writeName(field);
             gen.writeRawValue(s);
         } else {
-            gen.writeNullField(field);
+            gen.writeNullProperty(field);
         }
     }
 
@@ -1062,55 +1064,55 @@ public class DownsyncFileGenService {
     private void ws(JsonGenerator gen, String field, ResultSet rs, String col)
             throws IOException, SQLException {
         String v = rs.getString(col);
-        if (v == null) gen.writeNullField(field);
-        else gen.writeStringField(field, v);
+        if (v == null) gen.writeNullProperty(field);
+        else gen.writeStringProperty(field, v);
     }
 
     private void wl(JsonGenerator gen, String field, ResultSet rs, String col)
             throws IOException, SQLException {
         long v = rs.getLong(col);
-        if (rs.wasNull()) gen.writeNullField(field);
-        else gen.writeNumberField(field, v);
+        if (rs.wasNull()) gen.writeNullProperty(field);
+        else gen.writeNumberProperty(field, v);
     }
 
     private void wi(JsonGenerator gen, String field, ResultSet rs, String col)
             throws IOException, SQLException {
         int v = rs.getInt(col);
-        if (rs.wasNull()) gen.writeNullField(field);
-        else gen.writeNumberField(field, v);
+        if (rs.wasNull()) gen.writeNullProperty(field);
+        else gen.writeNumberProperty(field, v);
     }
 
     private void wd(JsonGenerator gen, String field, ResultSet rs, String col)
             throws IOException, SQLException {
         double v = rs.getDouble(col);
-        if (rs.wasNull()) gen.writeNullField(field);
-        else gen.writeNumberField(field, v);
+        if (rs.wasNull()) gen.writeNullProperty(field);
+        else gen.writeNumberProperty(field, v);
     }
 
     private void wb(JsonGenerator gen, String field, ResultSet rs, String col)
             throws IOException, SQLException {
         boolean v = rs.getBoolean(col);
-        if (rs.wasNull()) gen.writeNullField(field);
-        else gen.writeBooleanField(field, v);
+        if (rs.wasNull()) gen.writeNullProperty(field);
+        else gen.writeBooleanProperty(field, v);
     }
 
     private void wjson(JsonGenerator gen, String field, ResultSet rs, String col)
             throws IOException, SQLException {
         Object val = rs.getObject(col);
         if (val == null) {
-            gen.writeNullField(field);
+            gen.writeNullProperty(field);
         } else if (val instanceof PGobject pg) {
-            gen.writeFieldName(field);
+            gen.writeName(field);
             String v = pg.getValue();
             if (v != null) gen.writeRawValue(v);
             else gen.writeNull();
         } else {
-            gen.writeNullField(field);
+            gen.writeNullProperty(field);
         }
     }
 
     private void wAudit(JsonGenerator gen, ResultSet rs) throws IOException, SQLException {
-        gen.writeFieldName("auditDetails");
+        gen.writeName("auditDetails");
         gen.writeStartObject();
         ws(gen, "createdBy",       rs, "createdBy");
         wl(gen, "createdTime",     rs, "createdTime");
@@ -1120,7 +1122,7 @@ public class DownsyncFileGenService {
     }
 
     private void wClientAudit(JsonGenerator gen, ResultSet rs) throws IOException, SQLException {
-        gen.writeFieldName("clientAuditDetails");
+        gen.writeName("clientAuditDetails");
         gen.writeStartObject();
         ws(gen, "createdBy",       rs, "clientCreatedBy");
         wl(gen, "createdTime",     rs, "clientCreatedTime");
@@ -1133,11 +1135,11 @@ public class DownsyncFileGenService {
             throws IOException, SQLException {
         String code = rs.getString(col);
         if (code == null) {
-            gen.writeNullField("locality");
+            gen.writeNullProperty("locality");
         } else {
-            gen.writeFieldName("locality");
+            gen.writeName("locality");
             gen.writeStartObject();
-            gen.writeStringField("code", code);
+            gen.writeStringProperty("code", code);
             gen.writeEndObject();
         }
     }

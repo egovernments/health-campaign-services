@@ -1,19 +1,19 @@
 package org.egov.pgr.config;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.egov.tracer.config.TracerConfiguration;
-import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+import org.egov.common.tracer.Boot4TracerConfiguration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 
 import jakarta.annotation.PostConstruct;
 import java.util.TimeZone;
 
 
-@Import({TracerConfiguration.class})
+@Import({Boot4TracerConfiguration.class})
 public class MainConfiguration {
 
     @Value("${app.timezone}")
@@ -25,15 +25,18 @@ public class MainConfiguration {
     }
 
     @Bean
-    public ObjectMapper objectMapper(){
-    return new ObjectMapper().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).setTimeZone(TimeZone.getTimeZone(timeZone));
+    public JsonMapper objectMapper(){
+    return JsonMapper.builder().configureForJackson2()
+        .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
+        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .defaultTimeZone(TimeZone.getTimeZone(timeZone))
+        .build();
     }
 
     @Bean
-    @Autowired
-    public MappingJackson2HttpMessageConverter jacksonConverter(ObjectMapper objectMapper) {
-    MappingJackson2HttpMessageConverter converter = new MappingJackson2HttpMessageConverter();
-    converter.setObjectMapper(objectMapper);
+    public JacksonJsonHttpMessageConverter jacksonConverter(JsonMapper objectMapper) {
+    JacksonJsonHttpMessageConverter converter = new JacksonJsonHttpMessageConverter(objectMapper);
+
     return converter;
     }
 }

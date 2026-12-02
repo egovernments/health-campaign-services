@@ -1,7 +1,7 @@
 package org.egov.product.web.controllers;
 
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import io.swagger.annotations.ApiParam;
 import org.egov.common.models.product.Product;
 import org.egov.common.models.product.ProductRequest;

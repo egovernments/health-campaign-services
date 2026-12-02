@@ -198,7 +198,7 @@ public class IndividualRepository extends GenericRepository<Individual> {
                 query = query + " ORDER BY distance ASC ";
                 try {
                     query = multiStateInstanceUtil.replaceSchemaPlaceholder(query, tenantId);
-                } catch (InvalidTenantIdException e) {
+                } catch (InvalidTenantIdException unused1) {
                     throw new CustomException(INVALID_TENANT_ID, INVALID_TENANT_ID_MSG);
                 }
                 paramsMap.put("distance", searchObject.getSearchRadius());
@@ -470,7 +470,7 @@ public class IndividualRepository extends GenericRepository<Individual> {
                     while (rs.next()) {
                         String individualId = rs.getString("individualId");
                         T mapped = rowMapper.mapRow(rs, rowNum++);
-                        grouped.computeIfAbsent(individualId, k -> new ArrayList<>()).add(mapped);
+                        grouped.computeIfAbsent(individualId, unused2 -> new ArrayList<>()).add(mapped);
                     }
                     return grouped;
                 });
@@ -502,7 +502,7 @@ public class IndividualRepository extends GenericRepository<Individual> {
                 individual.setIdentifiers(identifierMap.getOrDefault(id, new ArrayList<>()));
                 individual.setSkills(skillMap.getOrDefault(id, new ArrayList<>()));
             });
-        } catch (InvalidTenantIdException e) {
+        } catch (InvalidTenantIdException unused3) {
             throw new CustomException(INVALID_TENANT_ID, INVALID_TENANT_ID_MSG);
         }
     }
@@ -530,7 +530,7 @@ public class IndividualRepository extends GenericRepository<Individual> {
                 String individualIdentifierQuery = String.format(getQuery(baseQuery, includeDeleted), SCHEMA_REPLACE_STRING);
                 try {
                     individualIdentifierQuery = multiStateInstanceUtil.replaceSchemaPlaceholder(individualIdentifierQuery, tenantId);
-                } catch (InvalidTenantIdException e) {
+                } catch (InvalidTenantIdException unused4) {
                     throw new CustomException(INVALID_TENANT_ID, INVALID_TENANT_ID_MSG);
                 }
                 List<Identifier> identifiers = this.namedParameterJdbcTemplate
@@ -538,7 +538,7 @@ public class IndividualRepository extends GenericRepository<Individual> {
                                 new IdentifierRowMapper());
                 try {
                     enrichSkills(includeDeleted, individual, indServerGenIdParamMap);
-                } catch (InvalidTenantIdException e) {
+                } catch (InvalidTenantIdException unused5) {
                     throw new CustomException(INVALID_TENANT_ID, INVALID_TENANT_ID_MSG);
                 }
                 individual.setAddress(addresses);

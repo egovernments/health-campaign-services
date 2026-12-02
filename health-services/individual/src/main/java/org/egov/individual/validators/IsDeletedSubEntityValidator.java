@@ -33,7 +33,7 @@ public class IsDeletedSubEntityValidator  implements Validator<IndividualBulkReq
             if (identifiers != null) {
                 log.info("validating sub entities isDeleted field for identifiers");
                 identifiers.stream().filter(Identifier::getIsDeleted)
-                        .forEach(identifier -> {
+                        .forEach(unused1 -> {
                             Error error = getErrorForIsDeleteSubEntity();
                             populateErrorDetails(individual, error, errorDetailsMap);
                         });
@@ -43,7 +43,7 @@ public class IsDeletedSubEntityValidator  implements Validator<IndividualBulkReq
             if (addresses != null) {
                 log.info("validating sub entities isDeleted field for address");
                 addresses.stream().filter(Address::getIsDeleted)
-                        .forEach(address -> {
+                        .forEach(unused2 -> {
                             Error error = getErrorForIsDeleteSubEntity();
                             populateErrorDetails(individual, error, errorDetailsMap);
                         });
@@ -53,7 +53,7 @@ public class IsDeletedSubEntityValidator  implements Validator<IndividualBulkReq
             if (skills != null) {
                 log.info("validating sub entities isDeleted field for skills");
                 skills.stream().filter(Skill::getIsDeleted)
-                        .forEach(skill -> {
+                        .forEach(unused3 -> {
                             Error error = getErrorForIsDeleteSubEntity();
                             populateErrorDetails(individual, error, errorDetailsMap);
                         });

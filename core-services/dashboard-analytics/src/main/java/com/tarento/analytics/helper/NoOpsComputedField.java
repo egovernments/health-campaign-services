@@ -1,8 +1,8 @@
 package com.tarento.analytics.helper;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.Data;
 import com.tarento.analytics.handler.IResponseHandler;
@@ -44,13 +44,13 @@ public class NoOpsComputedField implements IComputedField<ObjectNode>{
             if (postAggrTheoryName.equalsIgnoreCase(RESPONSE_DIFF_DATES)) {
                 for(JsonNode valueNode : values){
                     Long val = valueNode.get(IResponseHandler.VALUE).asLong();
-                    Data dataNode = new Data(fields.get(0), val.doubleValue(), chartNode.get(IResponseHandler.VALUE_TYPE).asText());
+                    Data dataNode = new Data(fields.get(0), val.doubleValue(), chartNode.get(IResponseHandler.VALUE_TYPE).asString());
                     dataList.add(dataNode);
                 }
 
-                if (chartNode.has(IS_CAPPED_BY_CAMPAIGN_PERIOD) && data.has((chartNode.get(IS_CAPPED_BY_CAMPAIGN_PERIOD).get(0).asText()))) {
-                    Long capValue = data.findValues(chartNode.get(IS_CAPPED_BY_CAMPAIGN_PERIOD).get(0).asText()).get(0).get(IResponseHandler.VALUE).asLong();
-                    Data dataNode = new Data(fields.get(0), capValue.doubleValue(), chartNode.get(IResponseHandler.VALUE_TYPE).asText());
+                if (chartNode.has(IS_CAPPED_BY_CAMPAIGN_PERIOD) && data.has((chartNode.get(IS_CAPPED_BY_CAMPAIGN_PERIOD).get(0).asString()))) {
+                    Long capValue = data.findValues(chartNode.get(IS_CAPPED_BY_CAMPAIGN_PERIOD).get(0).asString()).get(0).get(IResponseHandler.VALUE).asLong();
+                    Data dataNode = new Data(fields.get(0), capValue.doubleValue(), chartNode.get(IResponseHandler.VALUE_TYPE).asString());
                     capDataList.add(dataNode);
                 }
                 ComputeHelper computeHelper = computeHelperFactory.getInstance(RESPONSE_DIFF_DATES);

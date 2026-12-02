@@ -77,7 +77,7 @@ public class SurveyValidator {
         surveyEntity.getQuestions().forEach(question -> {
             try{
                 question.getType().toString();
-            }catch (NullPointerException e) {
+            }catch (NullPointerException unused1) {
                 throw new CustomException("EG_SURVEY_QUESTION_TYPE_ERR", "Question type is not valid");
             }
         });

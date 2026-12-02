@@ -1,6 +1,6 @@
 package org.egov.inbox.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.contract.request.RequestInfo;
@@ -126,9 +126,9 @@ public class DSSInboxFilterService {
         try {
             Object response = serviceRequestRepository.fetchResult(uri, request);
             return response;
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException unused1) {
             throw new CustomException("IllegalArgumentException", "ObjectMapper not able to convertValue in dss call");
-        } catch (Exception e) {
+        } catch (Exception unused2) {
             throw new CustomException("ServiceCallException", "Exception while fetching the result for dss");
         }
     }

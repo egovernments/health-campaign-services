@@ -2,6 +2,7 @@ package com.tarento.analytics.dao.impl;
 
 import java.io.IOException;
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -56,7 +57,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.tarento.analytics.constant.ElasticSearchConstants;
 import com.tarento.analytics.dao.ElasticSearchDao;
 import com.tarento.analytics.dto.AggregateRequestDto;
@@ -140,12 +141,12 @@ public class ElasticSearchDaoImpl implements ElasticSearchDao {
 			logger.info("ElasticSearchUtil getDataByIdentifier method end at ==" + stopTime + " for Type " + type
 					+ " ,Total time elapsed = " + elapsedTime);
 			return response.getSource();
-		} catch (IOException ex) {
+		} catch (IOException unused1) {
 
 		} finally {
 			try {
 				client.close();
-			} catch (IOException e) {
+			} catch (IOException unused2) {
 				// TODO Auto-generated catch block
 				logger.error("Error while closing ES client");
 			}
@@ -185,7 +186,7 @@ public class ElasticSearchDaoImpl implements ElasticSearchDao {
 				+ " ,Total time elapsed = " + elapsedTime);
 		try {
 			client.close();
-		} catch (IOException e) {
+		} catch (IOException unused3) {
 			// TODO Auto-generated catch block
 			logger.error("Error while closing the client");
 		}
@@ -263,7 +264,7 @@ public class ElasticSearchDaoImpl implements ElasticSearchDao {
 					esSource.add(hit.getSourceAsMap());
 				}
 			}
-		} catch (IOException e) {
+		} catch (IOException unused4) {
 			// TODO Auto-generated catch block
 			logger.info("Error occured while searching");
 		}
@@ -300,7 +301,7 @@ public class ElasticSearchDaoImpl implements ElasticSearchDao {
 
 				} else if ("TERMS".equalsIgnoreCase(en.getKey())) {
 					Map<String, String> aggVal = (Map<String, String>) en.getValue();
-					for (Map.Entry<String, String> entryS : aggVal.entrySet()) {
+					for (Map.Entry<String, String> unused5 : aggVal.entrySet()) {
 
 						/*
 						 * searchSourceBuilder.aggregation(AggregationBuilders.
@@ -365,13 +366,13 @@ public class ElasticSearchDaoImpl implements ElasticSearchDao {
 
 		String key = entry.getKey();
 		Object val = entry.getValue();
-		if (val instanceof List) {
-			if (!((List) val).isEmpty()) {
-				if (((List) val).get(0) instanceof String) {
+		if (val instanceof List list) {
+			if (!list.isEmpty()) {
+				if (list.get(0) instanceof String) {
 					((List<String>) val).replaceAll(String::toLowerCase);
 					query.must(createTermsQuery(key, (List<String>) val));
 				} else {
-					query.must(createTermsQuery(key, (List) val));
+					query.must(createTermsQuery(key, list));
 				}
 			}
 		} else if (val instanceof Map) {
@@ -395,8 +396,8 @@ public class ElasticSearchDaoImpl implements ElasticSearchDao {
 				query.must(createLexicalQuery(key, lexicalOperation));
 			}
 
-		} else if (val instanceof String) {
-			query.must(createTermQuery(key, ((String) val).toLowerCase()));
+		} else if (val instanceof String string) {
+			query.must(createTermQuery(key, string.toLowerCase()));
 		} else {
 			query.must(createTermQuery(key, val));
 		}
@@ -773,8 +774,7 @@ public class ElasticSearchDaoImpl implements ElasticSearchDao {
 									List<AggregationBuilder> aggBuilders = nestedAggBuilder.getSubAggregations();
 									for (AggregationBuilder aggregationBuilder : aggBuilders) {
 
-										if (aggregationBuilder instanceof TermsAggregationBuilder) {
-											TermsAggregationBuilder subTermAggBuilder = (TermsAggregationBuilder) aggregationBuilder;
+										if (aggregationBuilder instanceof TermsAggregationBuilder subTermAggBuilder) {
 											subTermAggBuilder = buildSubSumAggreationForTerms(subTermAggBuilder,
 													subSumAggName, subSumField);
 
@@ -793,8 +793,7 @@ public class ElasticSearchDaoImpl implements ElasticSearchDao {
 									List<AggregationBuilder> aggBuilders = dateAggBuilder.getSubAggregations();
 									for (AggregationBuilder aggregationBuilder : aggBuilders) {
 
-										if (aggregationBuilder instanceof TermsAggregationBuilder) {
-											TermsAggregationBuilder subTermAggBuilder = (TermsAggregationBuilder) aggregationBuilder;
+										if (aggregationBuilder instanceof TermsAggregationBuilder subTermAggBuilder) {
 											subTermAggBuilder = buildSubCountAggregationForTerms(subTermAggBuilder,
 													subCountAggName, subCountField);
 										}
@@ -1077,7 +1076,7 @@ public class ElasticSearchDaoImpl implements ElasticSearchDao {
 	}
 	
 	private RestHighLevelClient getClientForAlternate() throws MalformedURLException {
-		URL url = new URL ("https://egov-micro-dev.egovernments.org/elasticsearch/"); 
+  URL url = URI.create("https://egov-micro-dev.egovernments.org/elasticsearch/").toURL();
 		return new RestHighLevelClient(RestClient.builder(new HttpHost(url.getHost(), url.getPort(), REST_SCHEME2)));
 	}
 

@@ -1,9 +1,9 @@
 package org.egov.healthnotification.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.models.household.HouseholdMember;
 import org.egov.common.models.individual.Individual;
@@ -171,7 +171,7 @@ public class HealthNotificationUtils {
 
             JsonNode eventTypeNode = eventNode.get(Constants.FIELD_EVENT_TYPE);
 
-            if (eventTypeNode != null && eventType.equals(eventTypeNode.asText())) {
+            if (eventTypeNode != null && eventType.equals(eventTypeNode.asString())) {
 
                 // Step 2: Check if event is enabled
                 boolean eventEnabled = eventNode.path(Constants.FIELD_ENABLED).asBoolean(false);
@@ -266,7 +266,7 @@ public class HealthNotificationUtils {
         for (JsonNode scheduledNode : scheduledNotificationsArray) {
             JsonNode templateCodeNode = scheduledNode.get(Constants.FIELD_TEMPLATE_CODE);
             if (templateCodeNode != null && !templateCodeNode.isNull()) {
-                templateCodes.add(templateCodeNode.asText());
+                templateCodes.add(templateCodeNode.asString());
             }
         }
 
@@ -319,7 +319,7 @@ public class HealthNotificationUtils {
 
         // Step 6: Process each scheduled notification for each locale and build finalized messages
         for (JsonNode scheduledNode : scheduledNotificationsArray) {
-            String templateCode = scheduledNode.path(Constants.FIELD_TEMPLATE_CODE).asText();
+            String templateCode = scheduledNode.path(Constants.FIELD_TEMPLATE_CODE).asString();
 
             // Get all localized message templates for this templateCode
             Map<String, String> messagesForAllLocales = localizationMessages.get(templateCode);
@@ -382,7 +382,7 @@ public class HealthNotificationUtils {
             JsonNode localeNode = dataNode.get(Constants.FIELD_LOCALE);
             if (localeNode.isArray() && localeNode.size() > 0) {
                 for (JsonNode localeElement : localeNode) {
-                    String locale = localeElement.asText();
+                    String locale = localeElement.asString();
                     if (locale != null && !locale.isBlank()) {
                         locales.add(locale);
                     }
@@ -426,7 +426,7 @@ public class HealthNotificationUtils {
 
         // Process each placeholder and map to corresponding value
         for (JsonNode placeholderNode : placeholdersArray) {
-            String placeholder = placeholderNode.asText();
+            String placeholder = placeholderNode.asString();
 
             // Map placeholders to actual values from householdDetails, task, or project
             String value = mapPlaceholderToValue(placeholder, householdDetails, task, project);

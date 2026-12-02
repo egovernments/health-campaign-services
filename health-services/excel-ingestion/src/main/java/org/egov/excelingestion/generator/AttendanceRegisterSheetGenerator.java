@@ -1,6 +1,7 @@
 package org.egov.excelingestion.generator;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -140,7 +141,7 @@ public class AttendanceRegisterSheetGenerator implements ISheetGenerator {
                 @SuppressWarnings("unchecked")
                 Map<String, Object> properties = (Map<String, Object>) data.get("properties");
                 if (properties != null) {
-                    ObjectMapper mapper = new ObjectMapper();
+                    ObjectMapper mapper = JsonMapper.builder().configureForJackson2().build();
                     log.info("Successfully extracted MDMS schema for: {}", title);
                     return mapper.writeValueAsString(properties);
                 }

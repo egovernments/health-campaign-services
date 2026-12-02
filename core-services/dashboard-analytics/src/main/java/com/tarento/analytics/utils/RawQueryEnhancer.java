@@ -13,10 +13,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.constant.Constants;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.PaginationDto;
@@ -102,7 +102,7 @@ public class RawQueryEnhancer {
 			return false;
 		}
 		return Constants.JsonPaths.TRANSFORM_DATA_RAW_DOCUMENTS
-				.equalsIgnoreCase(queryConfig.get(Constants.JsonPaths.TRANSFORM_DATA).asText());
+				.equalsIgnoreCase(queryConfig.get(Constants.JsonPaths.TRANSFORM_DATA).asString());
 	}
 
 	/**
@@ -120,14 +120,14 @@ public class RawQueryEnhancer {
 			return fields;
 		}
 		JsonNode aggrQuery = queryConfig.get(Constants.JsonPaths.AGGREGATION_QUERY);
-		if (aggrQuery == null || !aggrQuery.isTextual()) {
+		if (aggrQuery == null || !aggrQuery.isString()) {
 			return fields;
 		}
 		try {
-			JsonNode source = MAPPER.readTree(aggrQuery.asText()).get(SOURCE);
+			JsonNode source = MAPPER.readTree(aggrQuery.asString()).get(SOURCE);
 			if (source != null && source.isArray()) {
 				for (JsonNode field : source) {
-					fields.add(field.asText());
+					fields.add(field.asString());
 				}
 			}
 		} catch (Exception ex) {
@@ -177,7 +177,7 @@ public class RawQueryEnhancer {
 			return;
 		}
 
-		ArrayNode filterArray = (ArrayNode) queryRoot.with(QUERY).with(BOOL).withArray(FILTER);
+		ArrayNode filterArray = (ArrayNode) queryRoot.withObjectProperty(QUERY).withObjectProperty(BOOL).withArray(FILTER);
 
 		if (hasTerms) {
 			for (Map.Entry<String, Object> entry : termFilters.entrySet()) {
@@ -227,16 +227,16 @@ public class RawQueryEnhancer {
 	private ObjectNode buildTermCondition(String field, Object value) {
 		ObjectNode condition = MAPPER.createObjectNode();
 		if (value instanceof Collection || value.getClass().isArray()) {
-			condition.with(TERMS).set(field, MAPPER.valueToTree(value));
+			condition.withObjectProperty(TERMS).set(field, MAPPER.valueToTree(value));
 		} else {
-			condition.with(TERM).set(field, MAPPER.valueToTree(value));
+			condition.withObjectProperty(TERM).set(field, MAPPER.valueToTree(value));
 		}
 		return condition;
 	}
 
 	private ObjectNode buildRangeCondition(String field, RangeFilter rangeFilter) {
 		ObjectNode condition = MAPPER.createObjectNode();
-		ObjectNode bounds = condition.with(RANGE).with(field);
+		ObjectNode bounds = condition.withObjectProperty(RANGE).withObjectProperty(field);
 		if (rangeFilter.getFrom() != null) {
 			bounds.set(GTE, MAPPER.valueToTree(rangeFilter.getFrom()));
 		}
@@ -305,7 +305,7 @@ public class RawQueryEnhancer {
 
 	private ObjectNode sortClause(String field, String order) {
 		ObjectNode clause = MAPPER.createObjectNode();
-		clause.with(field).put(ORDER, order);
+		clause.withObjectProperty(field).put(ORDER, order);
 		return clause;
 	}
 }

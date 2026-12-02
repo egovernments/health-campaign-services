@@ -8,8 +8,6 @@ RUN apk add --no-cache maven
 # copy the project files
 COPY ${WORK_DIR}/pom.xml ./pom.xml
 COPY ${WORK_DIR}/settings.xml ./settings.xml
-# COPY build/maven/settings.xml ./settings.xml
-# COPY build/maven/start.sh ./start.sh
 COPY ${WORK_DIR}/src ./src
 # not useful for stateless builds
 # RUN mvn -B dependency:go-offline

@@ -1,6 +1,7 @@
 package org.egov.excelingestion.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataValidation;
 import org.apache.poi.ss.usermodel.Row;
@@ -87,7 +88,7 @@ class RoleLocalizationRoundTripTest {
         populator = new ExcelDataPopulator(config, excelStyleHelper, cellProtectionManager);
         normalizer = new EnumValueNormalizer(
                 new SchemaColumnDefUtil(new ColumnDefMaker(), exceptionHandler),
-                new ObjectMapper(), excelUtil);
+                JsonMapper.builder().configureForJackson2().build(), excelUtil);
 
         localizationMap = new HashMap<>();
         localizationMap.put(ROLE_COL, "Fonction de l'utilisateur");

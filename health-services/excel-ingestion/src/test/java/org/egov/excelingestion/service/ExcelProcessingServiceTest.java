@@ -1,5 +1,6 @@
 package org.egov.excelingestion.service;
 
+import tools.jackson.databind.json.JsonMapper;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.egov.excelingestion.config.ExcelIngestionConfig;
@@ -89,7 +90,7 @@ class ExcelProcessingServiceTest {
             new org.egov.excelingestion.util.EnumValueNormalizer(
                 new org.egov.excelingestion.util.SchemaColumnDefUtil(
                     new org.egov.excelingestion.util.ColumnDefMaker(), exceptionHandler),
-                new com.fasterxml.jackson.databind.ObjectMapper(), excelUtil)
+                    JsonMapper.builder().configureForJackson2().build(), excelUtil)
         );
 
         requestInfo = RequestInfo.builder().build();

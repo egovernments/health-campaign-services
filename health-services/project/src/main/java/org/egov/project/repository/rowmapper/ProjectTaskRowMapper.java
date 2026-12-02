@@ -1,7 +1,7 @@
 package org.egov.project.repository.rowmapper;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.egov.common.contract.models.AuditDetails;
 import org.egov.common.models.core.AdditionalFields;
 import org.egov.common.models.project.Address;
@@ -11,6 +11,7 @@ import org.egov.common.models.project.Task;
 import org.egov.common.models.project.TaskStatus;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -18,7 +19,7 @@ import java.sql.SQLException;
 @Component
 public class ProjectTaskRowMapper implements RowMapper<Task> {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = JsonMapper.builder().configureForJackson2().build();
 
     @Override
     public Task mapRow(ResultSet resultSet, int i) throws SQLException {
@@ -77,7 +78,7 @@ public class ProjectTaskRowMapper implements RowMapper<Task> {
                 task.setAddress(null);
             }
             return task;
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new SQLException(e);
         }
     }

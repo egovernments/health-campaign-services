@@ -1,8 +1,8 @@
 package org.egov.project.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.egov.common.contract.models.AuditDetails;
 import java.util.Iterator;
 import java.util.List;
@@ -58,7 +58,7 @@ public class ProjectServiceUtil {
         if (isNull(updateNode) || updateNode.isNull())
             return mainNode;
 
-        Iterator<String> fieldNames = updateNode.fieldNames();
+        Iterator<String> fieldNames = updateNode.propertyNames().iterator();
         while (fieldNames.hasNext()) {
             String fieldName = fieldNames.next();
             JsonNode jsonNode = mainNode.get(fieldName);

@@ -1,6 +1,6 @@
 package com.tarento.analytics.org.service;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.ConfigurationLoader;
 import com.tarento.analytics.constant.Constants;
 import org.springframework.beans.factory.annotation.Autowired;

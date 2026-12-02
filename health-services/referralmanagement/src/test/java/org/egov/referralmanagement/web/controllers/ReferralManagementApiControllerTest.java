@@ -1,6 +1,6 @@
 package org.egov.referralmanagement.web.controllers;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.egov.common.helper.RequestInfoTestBuilder;
 import org.egov.common.models.core.SearchResponse;
 import org.egov.common.models.referralmanagement.Referral;
@@ -23,10 +23,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+@org.springframework.boot.cache.test.autoconfigure.AutoConfigureCache
 @WebMvcTest(ReferralManagementApiController.class)
 @Import(TestConfiguration.class)
 public class ReferralManagementApiControllerTest {
@@ -46,13 +47,13 @@ public class ReferralManagementApiControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @MockBean
+    @MockitoBean
     private ReferralManagementService referralManagementService;
 
-    @MockBean
+    @MockitoBean
     private Producer producer;
 
-    @MockBean
+    @MockitoBean
     ReferralManagementConfiguration referralManagementConfiguration;
 
     @Test

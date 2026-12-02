@@ -1,18 +1,17 @@
 package org.egov.common.models.core.validator;
 
-import java.io.IOException;
-
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.io.NumberInput;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.deser.std.StdDeserializer;
 import org.egov.tracer.model.CustomException;
 
 // Custom deserializer for Integer values
 public class CustomIntegerDeserializer extends StdDeserializer<Integer> {
 
     public CustomIntegerDeserializer() {
-        this(null);
+        this(Integer.class);
     }
 
     public CustomIntegerDeserializer(Class<?> vc) {
@@ -20,19 +19,25 @@ public class CustomIntegerDeserializer extends StdDeserializer<Integer> {
     }
 
     @Override
-    public Integer deserialize(JsonParser jsonParser, DeserializationContext deserializationContext) throws IOException {
+    public Integer deserialize(JsonParser jsonParser, DeserializationContext deserializationContext) {
 
         // Read the JSON tree from the parser
-        JsonNode node = jsonParser.getCodec().readTree(jsonParser);
-        if(node.asLong() > Integer.MAX_VALUE){
+        JsonNode node = jsonParser.objectReadContext().readTree(jsonParser);
+        // Preserve Jackson 2 string coercion and numeric narrowing.
+        String value = node.isNull() ? "null" : node.asString("");
+        Number numericValue = node.isNumber() ? node.numberValue() : null;
+        long longValue = numericValue == null
+                ? NumberInput.parseAsLong(value, 0L) : numericValue.longValue();
+        if (longValue > Integer.MAX_VALUE) {
             throw new CustomException("INVALID_INPUT","Value must be an Integer");
         }
 
         // Parse the quantity as an integer
-        int quantity = node.asInt();
+        int quantity = numericValue == null
+                ? NumberInput.parseAsInt(value, 0) : numericValue.intValue();
 
         // Check if the parsed quantity matches the original string representation
-        if ((double) quantity != Double.parseDouble(node.asText())) {
+        if ((double) quantity != Double.parseDouble(value)) {
             throw new CustomException("INVALID_INPUT", "Quantity must be an integer");
         }
 

@@ -1,6 +1,6 @@
 package digit.util;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import digit.config.Configuration;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.tracer.model.CustomException;

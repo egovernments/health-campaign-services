@@ -1,9 +1,9 @@
 package com.tarento.analytics.org.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.ConfigurationLoader;
 import com.tarento.analytics.constant.Constants;
 import com.tarento.analytics.dto.*;
@@ -61,7 +61,7 @@ public class MdmsServiceImpl implements ClientService {
         boolean isHandle = preHandle(request, chartNode, mdmsApiMappings);
         mdmsApiMappings.setTranslate(isHandle);
 
-        ChartType chartType = ChartType.fromValue(chartNode.get(Constants.JsonPaths.CHART_TYPE).asText());
+        ChartType chartType = ChartType.fromValue(chartNode.get(Constants.JsonPaths.CHART_TYPE).asString());
         groupTenantIds = mdmsApiMappings.getGroupedTenants((List) request.getFilters().get("tenantId"));
 
 
@@ -71,7 +71,7 @@ public class MdmsServiceImpl implements ClientService {
         request.setChartNode(chartNode);
         IResponseHandler responseHandler = responseHandlerFactory.getInstance(chartType);
         AggregateDto aggregateDto = new AggregateDto();
-        if (reponseNode.fields().hasNext()) {
+        if (reponseNode.properties().iterator().hasNext()) {
 
             aggregateDto = responseHandler.translate(request, reponseNode);
         }
@@ -80,11 +80,11 @@ public class MdmsServiceImpl implements ClientService {
 
     public ObjectNode buildResponse(ObjectNode chartNode, AggregateRequestDto request) {
 
-        String plotName = chartNode.get("plotLabel") == null ? "DDR" : chartNode.get("plotLabel").asText();
-        ChartType chartType = ChartType.fromValue(chartNode.get(Constants.JsonPaths.CHART_TYPE).asText());
+        String plotName = chartNode.get("plotLabel") == null ? "DDR" : chartNode.get("plotLabel").asString();
+        ChartType chartType = ChartType.fromValue(chartNode.get(Constants.JsonPaths.CHART_TYPE).asString());
         boolean isDefaultPresent = chartType.equals(ChartType.LINE) && chartNode.get(Constants.JsonPaths.INTERVAL) != null;
         boolean isRequestContainsInterval = null == request.getRequestDate() ? false : (request.getRequestDate().getInterval() != null && !request.getRequestDate().getInterval().isEmpty());
-        String interval = isRequestContainsInterval ? request.getRequestDate().getInterval() : (isDefaultPresent ? chartNode.get(Constants.JsonPaths.INTERVAL).asText() : "");
+        String interval = isRequestContainsInterval ? request.getRequestDate().getInterval() : (isDefaultPresent ? chartNode.get(Constants.JsonPaths.INTERVAL).asString() : "");
 
         ObjectNode aggrObjectNode = JsonNodeFactory.instance.objectNode();
         ObjectNode nodes = JsonNodeFactory.instance.objectNode();
@@ -94,13 +94,13 @@ public class MdmsServiceImpl implements ClientService {
             AggregateRequestDto requestDto = request;
 
 
-            String module = query.get(Constants.JsonPaths.MODULE).asText();
+            String module = query.get(Constants.JsonPaths.MODULE).asString();
             if (request.getModuleLevel().equals(Constants.Modules.HOME_REVENUE) ||
                     request.getModuleLevel().equals(Constants.Modules.HOME_SERVICES) ||
-                    query.get(Constants.JsonPaths.MODULE).asText().equals(Constants.Modules.COMMON) ||
+                    query.get(Constants.JsonPaths.MODULE).asString().equals(Constants.Modules.COMMON) ||
                     request.getModuleLevel().equals(module)) {
 
-                String indexName = query.get(Constants.JsonPaths.INDEX_NAME).asText();
+                String indexName = query.get(Constants.JsonPaths.INDEX_NAME).asString();
                 // intercept request + _search operation
                 ObjectNode aggrResponse = aggrResponseBuilder(plotName, requestDto, query, indexName, interval);
                 if(nodes.has(indexName)) {
@@ -129,7 +129,7 @@ public class MdmsServiceImpl implements ClientService {
         }
         ObjectNode buckets = JsonNodeFactory.instance.objectNode();
         buckets.set("buckets", bucket);
-        nodes.put(nodeName, buckets);
+        nodes.set(nodeName, buckets);
         return nodes;
 
     }

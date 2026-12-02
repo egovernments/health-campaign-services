@@ -4,10 +4,8 @@ import java.io.IOException;
 
 import org.elasticsearch.search.aggregations.Aggregations;
 
-import com.fasterxml.jackson.core.JsonParseException;
-import com.fasterxml.jackson.databind.JsonMappingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.exception.AINException;

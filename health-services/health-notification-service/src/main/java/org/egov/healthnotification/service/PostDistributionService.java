@@ -1,8 +1,8 @@
 package org.egov.healthnotification.service;
 
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.models.Error;
 import org.egov.common.models.project.Project;
@@ -155,7 +155,7 @@ public class PostDistributionService {
                 String recipientMobileNumber = HealthNotificationUtils.determineRecipientMobileNumber(householdDetails);
                 String recipientId = householdDetails.get(Constants.FIELD_INDIVIDUAL_ID);
                 String recipientTypeStr = eventNotificationConfig.path(Constants.FIELD_RECIPIENT_TYPE)
-                        .asText(Constants.RECIPIENT_TYPE_HOUSEHOLD_HEAD);
+                        .asString(Constants.RECIPIENT_TYPE_HOUSEHOLD_HEAD);
 
                 List<ScheduledNotification> notificationsToSave = buildScheduledNotifications(
                         householdDetails, eventNotificationConfig, task, project,
@@ -233,7 +233,7 @@ public class PostDistributionService {
 
         List<ScheduledNotification> notifications = new ArrayList<>();
 
-        String eventType = eventNotificationConfig.path(Constants.FIELD_EVENT_TYPE).asText();
+        String eventType = eventNotificationConfig.path(Constants.FIELD_EVENT_TYPE).asString();
 
         RecipientType recipientType;
         try {
@@ -265,7 +265,7 @@ public class PostDistributionService {
 
         // Create one ScheduledNotification per MDMS scheduledNotification entry
         for (JsonNode scheduledNode : scheduledNotificationsArray) {
-            String templateCode = scheduledNode.path(Constants.FIELD_TEMPLATE_CODE).asText();
+            String templateCode = scheduledNode.path(Constants.FIELD_TEMPLATE_CODE).asString();
 
             // Calculate scheduled date from delay config
             LocalDate scheduledDate = calculateScheduledDate(scheduledNode, eventDate);
@@ -306,7 +306,7 @@ public class PostDistributionService {
      * @return The scheduled date
      */
     private LocalDate calculateScheduledDate(JsonNode scheduledNode, LocalDate eventDate) {
-        String delayType = scheduledNode.path(Constants.FIELD_DELAY_TYPE).asText(Constants.DELAY_TYPE_AFTER_EVENT);
+        String delayType = scheduledNode.path(Constants.FIELD_DELAY_TYPE).asString(Constants.DELAY_TYPE_AFTER_EVENT);
         int delayHours = scheduledNode.path(Constants.FIELD_DELAY_HOURS).asInt(0);
 
         long delayDays = delayHours / 24;
@@ -326,7 +326,7 @@ public class PostDistributionService {
                 if (projectTypeNode != null && !projectTypeNode.isNull()) {
                     JsonNode beneficiaryTypeNode = projectTypeNode.get(Constants.FIELD_BENEFICIARY_TYPE);
                     if (beneficiaryTypeNode != null && !beneficiaryTypeNode.isNull()) {
-                        return beneficiaryTypeNode.asText();
+                        return beneficiaryTypeNode.asString();
                     }
                 }
             }

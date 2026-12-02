@@ -1,6 +1,8 @@
 package org.egov.project.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
 import java.time.Duration;
 import java.util.Collections;
 import org.egov.common.contract.models.AuditDetails;
@@ -61,7 +63,7 @@ public class ProjectService {
     this.projectConfiguration = projectConfiguration;
     this.producer = producer;
     this.projectServiceUtil = projectServiceUtil;
-    this.objectMapper = new ObjectMapper();
+    this.objectMapper = JsonMapper.builder().configureForJackson2().build();
     this.redisTemplate = redisTemplate;
   }
 

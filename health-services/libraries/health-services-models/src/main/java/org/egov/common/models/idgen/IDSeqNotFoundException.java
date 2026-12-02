@@ -1,5 +1,6 @@
 package org.egov.common.models.idgen;
 
+import java.io.Serial;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -18,7 +19,8 @@ import org.egov.common.contract.request.RequestInfo;
 @NoArgsConstructor
 public class IDSeqNotFoundException extends RuntimeException {
 
-	private static final long serialVersionUID = 1L;
+    @Serial
+    private static final long serialVersionUID = 1L;
 
 	private String customMsg;
 

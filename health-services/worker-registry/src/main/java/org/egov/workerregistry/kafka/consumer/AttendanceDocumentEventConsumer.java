@@ -1,6 +1,6 @@
 package org.egov.workerregistry.kafka.consumer;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.workerregistry.service.WorkerService;
 import org.egov.workerregistry.web.models.AttendanceDocumentEventRequest;

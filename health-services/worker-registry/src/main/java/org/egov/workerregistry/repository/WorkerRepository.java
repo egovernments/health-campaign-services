@@ -1,7 +1,6 @@
 package org.egov.workerregistry.repository;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.contract.models.AuditDetails;
 import org.egov.common.exception.InvalidTenantIdException;
@@ -16,6 +15,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.JacksonException;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -110,7 +110,7 @@ public class WorkerRepository {
         }
         try {
             Map<String, Object> workerMap = workers.stream()
-                    .collect(Collectors.toMap(Worker::getId, w -> w, (w1, w2) -> w2));
+                    .collect(Collectors.toMap(Worker::getId, w -> w, (unused1, w2) -> w2));
             redisTemplate.opsForHash().putAll(TABLE_NAME, workerMap);
             log.info("Cached {} workers", workers.size());
         } catch (Exception e) {
@@ -168,7 +168,7 @@ public class WorkerRepository {
             pgObject.setType("jsonb");
             pgObject.setValue(objectMapper.writeValueAsString(obj));
             return pgObject;
-        } catch (JsonProcessingException | SQLException e) {
+        } catch (JacksonException | SQLException e) {
             throw new RuntimeException("Error converting to JSONB", e);
         }
     }

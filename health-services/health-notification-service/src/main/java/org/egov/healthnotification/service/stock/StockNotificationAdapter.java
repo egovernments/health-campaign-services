@@ -1,6 +1,6 @@
 package org.egov.healthnotification.service.stock;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.models.core.AdditionalFields;
 import org.egov.common.models.stock.Stock;
@@ -430,7 +430,7 @@ public class StockNotificationAdapter {
         }
 
         for (JsonNode eventNode : eventNotifications) {
-            String type = eventNode.path(Constants.FIELD_EVENT_TYPE).asText();
+            String type = eventNode.path(Constants.FIELD_EVENT_TYPE).asString();
             boolean enabled = eventNode.path(Constants.FIELD_ENABLED).asBoolean(false);
 
             if (eventType.equals(type) && enabled) {
@@ -450,7 +450,7 @@ public class StockNotificationAdapter {
         if (recipientRolesNode.isArray() && recipientRolesNode.size() > 0) {
             List<String> roles = new ArrayList<>();
             for (JsonNode roleNode : recipientRolesNode) {
-                String role = roleNode.asText(null);
+                String role = roleNode.asString(null);
                 if (role != null && !role.isBlank()) {
                     roles.add(role);
                 }
@@ -472,7 +472,7 @@ public class StockNotificationAdapter {
         if (scheduledNotifications.isArray() && scheduledNotifications.size() > 0) {
             JsonNode first = scheduledNotifications.get(0);
             if (first.path(Constants.FIELD_ENABLED).asBoolean(false)) {
-                return first.path(Constants.FIELD_TEMPLATE_CODE).asText(null);
+                return first.path(Constants.FIELD_TEMPLATE_CODE).asString(null);
             }
         }
         return null;
@@ -484,7 +484,7 @@ public class StockNotificationAdapter {
             JsonNode localeNode = config.getData().path(Constants.FIELD_LOCALE);
             if (localeNode.isArray()) {
                 for (JsonNode node : localeNode) {
-                    String locale = node.asText();
+                    String locale = node.asString();
                     if (locale != null && !locale.isBlank()) {
                         locales.add(locale);
                     }

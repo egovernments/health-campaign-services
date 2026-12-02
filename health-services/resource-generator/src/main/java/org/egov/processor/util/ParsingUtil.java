@@ -1,10 +1,10 @@
 package org.egov.processor.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.DecimalNode;
-import com.fasterxml.jackson.databind.node.NullNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.DecimalNode;
+import tools.jackson.databind.node.NullNode;
+import tools.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FileUtils;
 import org.apache.poi.ss.usermodel.*;
@@ -13,6 +13,7 @@ import org.egov.processor.web.models.*;
 import org.egov.tracer.model.CustomException;
 import org.springframework.stereotype.Component;
 import org.springframework.util.ObjectUtils;
+import tools.jackson.core.JacksonException;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -48,7 +49,7 @@ public class ParsingUtil {
             throw new CustomException("No Features found in geojson", " ");
         List<String> columnNames = new ArrayList<>();       
         JsonNode propertiesNode = jsonNode.get("features").get(0).get("properties");
-        Iterator<String> fieldNames = propertiesNode.fieldNames();
+        Iterator<String> fieldNames = propertiesNode.propertyNames().iterator();
         while (fieldNames.hasNext()) {
             String columnName = fieldNames.next();
             columnNames.add(columnName);
@@ -118,8 +119,8 @@ public class ParsingUtil {
                 return ((DecimalNode) mappedValueNode).decimalValue(); // Returns BigDecimal
             } else if (mappedValueNode.isBoolean()) {
                 return mappedValueNode.asBoolean();
-            } else if (mappedValueNode.isTextual()) {
-                return mappedValueNode.asText();
+            } else if (mappedValueNode.isString()) {
+                return mappedValueNode.asString();
             } else {
                 return null;
             }
@@ -206,7 +207,7 @@ public class ParsingUtil {
             outputFile = new File(outputFileName);
             objectMapper.writeValue(outputFile, jsonObject);
             return outputFile;
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new CustomException("NOT_ABLE_TO_WRITE_TO_FILE", "Not able to write processed geojson to file");
         }
     }
@@ -284,7 +285,7 @@ public class ParsingUtil {
         JsonNode numberProperties = propertiesNode.path("numberProperties");
         if (numberProperties.isArray()) {
             for (JsonNode property : numberProperties) {
-                String name = property.path("name").asText(null);
+                String name = property.path("name").asString(null);
                 if (name != null) {
                     names.add(name);
                 }
@@ -295,7 +296,7 @@ public class ParsingUtil {
         JsonNode stringProperties = propertiesNode.path("stringProperties");
         if (stringProperties.isArray()) {
             for (JsonNode property : stringProperties) {
-                String name = property.path("name").asText(null);
+                String name = property.path("name").asString(null);
                 if (name != null) {
                     names.add(name);
                 }
@@ -413,7 +414,7 @@ public class ParsingUtil {
                 if (returnType == List.class && node.isArray()) {
                     List<String> list = new ArrayList<>();
                     for (JsonNode idNode : node) {
-                        list.add(idNode.asText());
+                        list.add(idNode.asString());
                     }
                     return returnType.cast(list);
                 }
@@ -423,8 +424,8 @@ public class ParsingUtil {
                     return returnType.cast(BigDecimal.valueOf(node.asDouble()));
                 } else if (returnType == Boolean.class && node.isBoolean()) {
                     return returnType.cast(node.asBoolean());
-                } else if (returnType == String.class && node.isTextual()) {
-                    return returnType.cast(node.asText());
+                } else if (returnType == String.class && node.isString()) {
+                    return returnType.cast(node.asString());
                 } else if (returnType == Object.class && node.isObject()) {
                     return returnType.cast(objectMapper.convertValue(node, Map.class));
                 }

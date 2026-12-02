@@ -68,7 +68,7 @@ public class SrProductVariantIdValidator implements Validator<StockReconciliatio
                         populateErrorDetails(pvMap.get(id), error, errorDetailsMap);
                     }
                 });
-            } catch (Exception exception) {
+            } catch (Exception unused1) {
                 Error error = getErrorForEntityWithNetworkError();
                 entities.forEach(entity -> populateErrorDetails(entity, error, errorDetailsMap));
             }

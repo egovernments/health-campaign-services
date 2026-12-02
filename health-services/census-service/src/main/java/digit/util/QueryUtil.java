@@ -1,15 +1,15 @@
 package digit.util;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import digit.config.Configuration;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.tracer.model.CustomException;
 import org.postgresql.util.PGobject;
 import org.springframework.stereotype.Component;
 import org.springframework.util.ObjectUtils;
+import tools.jackson.core.JacksonException;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -126,7 +126,7 @@ public class QueryUtil {
             if (!ObjectUtils.isEmpty(pgObject)) {
                 return objectMapper.readTree(pgObject.getValue());
             }
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             log.error("Error parsing PGobject value: " + pgObject, e);
             throw new CustomException(PARSING_ERROR_CODE, PARSING_ERROR_MESSAGE);
         }

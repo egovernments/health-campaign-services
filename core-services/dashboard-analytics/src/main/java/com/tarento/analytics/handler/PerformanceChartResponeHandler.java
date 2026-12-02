@@ -1,10 +1,9 @@
 package com.tarento.analytics.handler;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.ConfigurationLoader;
 import com.tarento.analytics.dto.AggregateDto;
 import com.tarento.analytics.dto.AggregateRequestDto;
@@ -34,9 +33,9 @@ public class PerformanceChartResponeHandler implements IResponseHandler {
 
         JsonNode aggregationNode = aggregations.get(AGGREGATIONS);
         JsonNode chartNode = requestDto.getChartNode();
-        String symbol = chartNode.get(IResponseHandler.VALUE_TYPE).asText();
-        String plotLabel = chartNode.get(PLOT_LABEL).asText();
-        String order = chartNode.get(ORDER).asText();
+        String symbol = chartNode.get(IResponseHandler.VALUE_TYPE).asString();
+        String plotLabel = chartNode.get(PLOT_LABEL).asString();
+        String order = chartNode.get(ORDER).asString();
         int limit = chartNode.get(LIMIT).asInt();
 
         boolean isRoundOff = (chartNode.get(IS_ROUND_OFF)!=null && chartNode.get(IS_ROUND_OFF).asBoolean()) ? true : false;
@@ -45,15 +44,15 @@ public class PerformanceChartResponeHandler implements IResponseHandler {
         Map<String, Map<String, Double>> mappings = new LinkedHashMap<>();//HashMap<>();
 
         aggrsPaths.forEach(headerPath -> {
-            aggregationNode.findValues(headerPath.asText()).forEach(aggrNode -> {
+            aggregationNode.findValues(headerPath.asString()).forEach(aggrNode -> {
                 if (aggrNode.findValues(IResponseHandler.BUCKETS).size() > 0) {
 
                     ArrayNode buckets = (ArrayNode) aggrNode.findValues(IResponseHandler.BUCKETS).get(0);
                     buckets.forEach(bucket -> {
-                    	 String key = bucket.findValue(IResponseHandler.KEY).asText();
+                      String key = bucket.findValue(IResponseHandler.KEY).asString();
                     	 Double value = bucket.findValue(IResponseHandler.VALUE).asDouble();
                     	 
-                    	for (Iterator<String> it = bucket.fieldNames(); it.hasNext(); ) {
+                     for (Iterator<String> it = bucket.propertyNames().iterator(); it.hasNext(); ) {
                             String fieldName = it.next();
                             if(bucket.get(fieldName) instanceof JsonNode){
                                 if(bucket.get(fieldName).findValue(IResponseHandler.BUCKETS) == null){
@@ -67,9 +66,9 @@ public class PerformanceChartResponeHandler implements IResponseHandler {
                     	// PreAction Theory should be consdiered and executed to modify the aggregation value
         				JsonNode preActionTheoryNode = chartNode.get("preActionTheory");
         				
-        				if( preActionTheoryNode != null && preActionTheoryNode.findValue(headerPath.asText()) !=null && 
-        						!preActionTheoryNode.findValue(headerPath.asText()).asText().isEmpty()) {
-        					ComputeHelper computeHelper = computeHelperFactory.getInstance(preActionTheoryNode.findValue(headerPath.asText()).asText());
+            if( preActionTheoryNode != null && preActionTheoryNode.findValue(headerPath.asString()) !=null &&
+              !preActionTheoryNode.findValue(headerPath.asString()).asString().isEmpty()) {
+             ComputeHelper computeHelper = computeHelperFactory.getInstance(preActionTheoryNode.findValue(headerPath.asString()).asString());
         					if(computeHelper !=null) {
         						value = computeHelper.compute(requestDto, value); 
         					}
@@ -77,15 +76,15 @@ public class PerformanceChartResponeHandler implements IResponseHandler {
         				}
 
                         if (mappings.containsKey(key)) {
-                            Double sum = (mappings.get(key)).containsKey(headerPath.asText()) ? (mappings.get(key)).get(headerPath.asText()) + value : value;
-                            (mappings.get(key)).put(headerPath.asText(), sum);
+                            Double sum = (mappings.get(key)).containsKey(headerPath.asString()) ? (mappings.get(key)).get(headerPath.asString()) + value : value;
+                            (mappings.get(key)).put(headerPath.asString(), sum);
 
                         } else {
                             Map<String, Double> additiveMap = new HashMap<>();
-                            additiveMap.put(aggrsPaths.get(0).asText(), new Double("0"));
-                            additiveMap.put(aggrsPaths.get(1).asText(), new Double("0"));
+                            additiveMap.put(aggrsPaths.get(0).asString(), Double.valueOf("0"));
+                            additiveMap.put(aggrsPaths.get(1).asString(), Double.valueOf("0"));
 
-                            additiveMap.put(headerPath.asText(), value);
+                            additiveMap.put(headerPath.asString(), value);
                             mappings.put(key, additiveMap);
                         }
                     });
@@ -95,7 +94,7 @@ public class PerformanceChartResponeHandler implements IResponseHandler {
         });
         
         logger.info("performance chart data mappings : "+mappings);
-        List<Plot> plotList = mappings.entrySet().stream().map(e -> new Plot(e.getKey(), getPercentage(e.getValue(), aggrsPaths.get(0).asText(),aggrsPaths.get(1).asText(), isRoundOff), symbol)).collect(Collectors.toList());
+        List<Plot> plotList = mappings.entrySet().stream().map(e -> new Plot(e.getKey(), getPercentage(e.getValue(), aggrsPaths.get(0).asString(),aggrsPaths.get(1).asString(), isRoundOff), symbol)).collect(Collectors.toList());
         List<Plot> plots = plotList.stream().filter(plot -> plot.getValue() != 0.0).collect(Collectors.toList());
 
         plots.stream().forEach(item -> item.setLabel(plotLabel));

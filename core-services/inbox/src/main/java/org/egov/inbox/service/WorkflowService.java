@@ -32,7 +32,8 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.ObjectUtils;
 import org.springframework.util.StringUtils;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 
 @Service
@@ -68,7 +69,7 @@ public class WorkflowService {
 			Integer response = null;
 			try {
 				response = mapper.convertValue(result, Integer.class);
-			} catch (IllegalArgumentException e) {
+			} catch (JacksonException | IllegalArgumentException unused1) {
 				throw new CustomException(ErrorConstants.PARSING_ERROR, "Failed to parse response of ProcessInstance Count");
 			}
 			processCount += response;
@@ -92,7 +93,7 @@ public class WorkflowService {
 			Integer response = null;
 			try {
 				response = mapper.convertValue(result, Integer.class);
-			} catch (IllegalArgumentException e) {
+			} catch (JacksonException | IllegalArgumentException unused2) {
 				throw new CustomException(ErrorConstants.PARSING_ERROR, "Failed to parse response of ProcessInstance Count");
 			}
 			processCount += response;
@@ -157,7 +158,7 @@ public class WorkflowService {
 		ProcessInstanceResponse resposne =null;
 		try {
 			resposne = mapper.convertValue(result, ProcessInstanceResponse.class);
-		} catch (IllegalArgumentException e) {
+		} catch (JacksonException | IllegalArgumentException unused3) {
 			throw new CustomException(ErrorConstants.PARSING_ERROR, "Failed to parse response of ProcessInstance");
 		}
 		return resposne;
@@ -180,7 +181,7 @@ public class WorkflowService {
 		BusinessServiceResponse response = null;
 		try {
 			response = mapper.convertValue(result, BusinessServiceResponse.class);
-		} catch (IllegalArgumentException e) {
+		} catch (JacksonException | IllegalArgumentException unused4) {
 			throw new CustomException(ErrorConstants.PARSING_ERROR, "Failed to parse response of Workflow");
 		}
 		return response.getBusinessServices().get(0);
@@ -199,7 +200,7 @@ public class WorkflowService {
 		BusinessServiceResponse response = null;
 		try {
 			response = mapper.convertValue(result, BusinessServiceResponse.class);
-		} catch (IllegalArgumentException e) {
+		} catch (JacksonException | IllegalArgumentException unused5) {
 			throw new CustomException(ErrorConstants.PARSING_ERROR, "Failed to parse response of Workflow");
 		}
 		return response.getBusinessServices();

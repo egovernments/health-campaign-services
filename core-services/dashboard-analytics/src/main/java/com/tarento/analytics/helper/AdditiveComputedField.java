@@ -1,8 +1,8 @@
 package com.tarento.analytics.helper;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.Data;
 import com.tarento.analytics.dto.Plot;
@@ -58,8 +58,8 @@ public class AdditiveComputedField implements IComputedField<Data> {
                     List<String> commonStrings = new ArrayList<>();
                     chartNode.get(IS_CAPPED_BY_CAMPAIGN_PERIOD).forEach(
                             item -> {
-                                if (fields.contains(item.asText())) {
-                                    commonStrings.add(item.asText());
+                                if (fields.contains(item.asString())) {
+                                    commonStrings.add(item.asString());
                                 }
                             }
                     );
@@ -83,8 +83,8 @@ public class AdditiveComputedField implements IComputedField<Data> {
     }
     private static boolean doesTextExistInArrayNode(ArrayNode arrayNode, String searchText) {
         for (JsonNode element : arrayNode) {
-            if (element.isTextual()) {
-                String text = element.asText();
+            if (element.isString()) {
+                String text = element.asString();
                 if (text.equals(searchText)) {
                     return true;
                 }
