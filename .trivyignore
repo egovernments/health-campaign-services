@@ -1,8 +1,0 @@
-# Trivy ignore list - keep it short; every entry needs a reason and an expiry date.
-# Used by .github/workflows/trivy.yml (trivyignores input) and picked up by default
-# by any trivy run from the repo root (e.g. the Code Build gate).
-
-# CVE-2026-47884 - Spring Framework XsltView RCE (spring-webmvc <= 6.2.19, fixed only in 7.0.9 / Spring Boot 4).
-# Not exploitable here: no service uses XsltView/XsltViewResolver or server-side view rendering; all are REST/JSON APIs.
-# No open-source 6.x fix exists and the Spring Boot 4 upgrade is not possible now. Revisit before the expiry date.
-CVE-2026-47884 exp:2027-06-30
