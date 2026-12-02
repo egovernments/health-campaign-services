@@ -75,27 +75,34 @@ public class LineChartResponseHandler implements IResponseHandler {
 
         JsonNode computedFields = chartNode.get(COMPUTED_FIELDS);
         JsonNode predictionPath = chartNode.get(PREDICTION_PATH);
-        JsonNode distributionPath = null;
+        JsonNode distributionPath = chartNode.get(DISTRIBUTION_PATH);
+        JsonNode cappedTarget = chartNode.get(ACTUAL_VS_PLANNED_CAPPED_TARGET);
         Long startDate = null;
         Long endDate = null;
+        Long cappedTargetValue;
         boolean executeComputedFields = computedFields !=null && computedFields.isArray();
         boolean isPredictionEnabled = predictionPath!=null;
         String action = chartNode.get(ACTION).asText();
         Double divisorValues = 1.0;
-
-        if(isPredictionEnabled ){
+        boolean showPercentageValue = chartNode.has(SHOW_PERCENTAGE_VALUE) ? chartNode.get(SHOW_PERCENTAGE_VALUE).asBoolean() : false;
+        boolean appendDistributionPlot = chartNode.has(APPEND_DISTRIBUTION_PLOT) ? chartNode.get(APPEND_DISTRIBUTION_PLOT).asBoolean() : false;
+        if(isPredictionEnabled ) {
             List<JsonNode> aggrNodes = aggregationNode.findValues(CHART_SPECIFIC);
             startDate = (aggrNodes.get(0).findValues(START_DATE).get(0).findValues("key").get(0).asLong()/86400000)*86400000;
             endDate = (aggrNodes.get(0).findValues(END_DATE).get(0).findValues("key").get(0).asLong()/86400000)*86400000;
+            cappedTargetValue = (aggrNodes.get(0).findValues(cappedTarget.asText()).get(0).findValues("value").get(0).asLong());
             interval=Constants.Interval.day.toString();
             addTargetDates(startDate, endDate,targetEpochKeys);
+        } else if(appendDistributionPlot) {
+            List<JsonNode> aggrNodes = aggregationNode.findValues(CHART_SPECIFIC);
+            startDate = (aggrNodes.get(0).findValues(START_DATE).get(0).findValues("key").get(0).asLong()/86400000)*86400000;
+            cappedTargetValue = (aggrNodes.get(0).findValues(cappedTarget.asText()).get(0).findValues("value").get(0).asLong());
+        } else {
+            cappedTargetValue = null;
         }
         //aggrsPaths.forEach(headerPath -> {
         for(JsonNode headerPath : aggrsPaths){
 
-            if(isPredictionEnabled && aggrsPaths.size()==2 && !headerPath.equals(predictionPath)){
-                distributionPath = headerPath;
-            }
             List<JsonNode> aggrNodes = aggregationNode.findValues(headerPath.asText());
 
             JsonNode datatype = null;
@@ -117,6 +124,7 @@ public class LineChartResponseHandler implements IResponseHandler {
             Set<String> finalBucketKeys = new LinkedHashSet<>();
 
             // For multi aggr, find all plot keys first
+//            enrichBucketKeys(aggrNodes, finalBucketKeys, interval);
             enrichBucketKeys(aggrNodes, finalBucketKeys, interval, startDate, isPredictionEnabled);
             initializeMultiAggrPlotMap(multiAggrPlotMap, finalBucketKeys);
 
@@ -130,8 +138,8 @@ public class LineChartResponseHandler implements IResponseHandler {
                             }
                             String key = getIntervalKey(bkey.asText(), Constants.Interval.valueOf(interval));
                             plotKeys.add(key);
-                            if(isPredictionEnabled && !headerPath.equals(predictionPath)){
-                                actualEpochKeys.add(bkey.asLong());
+                            if((isPredictionEnabled || appendDistributionPlot) && headerPath.equals(distributionPath)){
+                                    actualEpochKeys.add(bkey.asLong());
                             }
                             double previousVal = !isCumulative ? 0.0 : (totalValues.size() > 0 ? totalValues.get(totalValues.size() - 1) : 0.0);
 
@@ -202,26 +210,24 @@ public class LineChartResponseHandler implements IResponseHandler {
 
         Long finalStartDate = startDate;
         dataList.forEach(data -> {
-            if(isPredictionEnabled){
+            if(isPredictionEnabled) {
                 if(data.getHeaderName().equals(predictionPath.asText())) {
-                    appendTargetPlot(targetEpochKeys, data, symbol, isCumulative);
-                }else{
+                    appendTargetPlot(targetEpochKeys, data, symbol, isCumulative, cappedTargetValue);
+                } else {
                     appendActualPlot(actualEpochKeys, finalStartDate,data,symbol,isCumulative);
                 }
-            }else{
+            } else if(appendDistributionPlot) {
+                if(data.getHeaderName().equals(distributionPath.asText())) {
+                    appendActualPlot(actualEpochKeys, finalStartDate,data,symbol,isCumulative);
+                }
+            } else {
                 appendMissingPlot(plotKeys, data, symbol, isCumulative);
             }
         });
         if(isPredictionEnabled){
-            addPredictionPlot(dataList,predictionPath,distributionPath,actualEpochKeys);
-        }
-        if (action.equals(IResponseHandler.DIVISIONBYCONSTANT))  {
-            dataList = actionsHelper.divisionByConstant(action, dataList, chartNode,divisorValues);
+            addPredictionPlot(dataList,predictionPath,distributionPath,actualEpochKeys, finalStartDate);
         }
 
-        if (action.equals(PERCENTAGE) || action.equals(DIVISION))  {
-            dataList = actionsHelper.divide(action, dataList, chartNode);
-        }
         if(chartNode.has(COMPUTE_MULTIPLE_PATHS) && chartNode.get(COMPUTE_MULTIPLE_PATHS).asBoolean()) {
             List<ComputedFields> computedFieldsList = mapper.readValue(computedFields.toString(), new TypeReference<List<ComputedFields>>() {
             });
@@ -233,15 +239,44 @@ public class LineChartResponseHandler implements IResponseHandler {
 
             }
         }
-        if (computedFields != null && computedFields.size()!= 0 && computedFields.get(0).has("sort")) {
-            String sortingKey = computedFields.get(0).get("sort").asText();
+
+        if (action.equals(IResponseHandler.DIVISIONBYCONSTANT))  {
+            dataList = actionsHelper.divisionByConstant(action, dataList, chartNode,divisorValues);
+        }
+
+        if (action.equals(PERCENTAGE) || action.equals(DIVISION))  {
+            dataList = actionsHelper.divide(action, null, dataList, chartNode);
+        }
+
+        //"sort" key as final String
+        if (computedFields != null && computedFields.size()!= 0 && computedFields.get(0).has(SORT)) {
+            String sortingKey = computedFields.get(0).get(SORT).asText();
             dataList = sortingHelper.sort(sortingKey, dataList);
+        }
+        //We already have value sorting feature enabled, implementing the same for key sorting
+        if (chartNode.has(SORT)) {
+            String sortingKey = chartNode.get(SORT).asText();
+            dataList = sortingHelper.sort(sortingKey, dataList);
+        }
+
+        if (showPercentageValue && cappedTargetValue!=null){
+            dataList.forEach(data -> {
+                data.setHeaderValue(((Double) data.getHeaderValue())*100/cappedTargetValue.doubleValue());
+                data.getPlots().forEach(plot -> {
+                    plot.setValue((plot.getValue()*100)/cappedTargetValue.doubleValue());
+                });
+            });
         }
         return getAggregatedDto(chartNode, dataList, requestDto.getVisualizationCode());
     }
 
     private void appendActualPlot(List<Long> actualEpochKeys, Long finalStartDate, Data data, String symbol, boolean isCumulative) {
-        Long actualStartDate = actualEpochKeys.get(0);
+        Long actualStartDate = null;
+        if (actualEpochKeys.size() == 0) {
+            actualStartDate = finalStartDate;
+        } else {
+            actualStartDate = actualEpochKeys.get(0);
+        }
         Double differenceInDays = Math.ceil((actualStartDate - finalStartDate) / Constants.DAY_EPOCH);
         for (int i = 0; i < differenceInDays + 1; i++) {
             String name = getIntervalKey(String.valueOf(finalStartDate + Constants.DAY_EPOCH*i), Constants.Interval.day);
@@ -249,15 +284,19 @@ public class LineChartResponseHandler implements IResponseHandler {
         }
     }
 
-    public void addPredictionPlot(List<Data> dataList, JsonNode predictionPath, JsonNode distributionPath, List<Long> actualEpochKeys) {
+    public void addPredictionPlot(List<Data> dataList, JsonNode predictionPath, JsonNode distributionPath, List<Long> actualEpochKeys, Long finalStartDate) {
         Data targetPlot = dataList.stream().filter(ob -> ob.getHeaderName().equals(predictionPath.asText())).findFirst().get();
         Double overallTarget = targetPlot.getPlots().stream().reduce((first, second) -> second).get().getValue();
         Double targetPerDay = targetPlot.getPlots().get(0).getValue();
 
         Data distributionPlot = dataList.stream().filter(ob -> ob.getHeaderName().equals(distributionPath.asText())).findFirst().get();
         Double cumulativeValue = distributionPlot.getPlots().stream().reduce((first, second) -> second).get().getValue();
-        Long dateToPredictFrom = actualEpochKeys.get(actualEpochKeys.size()-1);
-
+        Long dateToPredictFrom = null;
+        if (actualEpochKeys.size() == 0) {
+            dateToPredictFrom = finalStartDate;
+        } else {
+            dateToPredictFrom = actualEpochKeys.get(actualEpochKeys.size()-1);
+        }
         Double differenceInData = overallTarget - cumulativeValue;
         Double daysToComplete = Math.ceil(differenceInData/targetPerDay);
         if(daysToComplete <= 0){
@@ -277,19 +316,27 @@ public class LineChartResponseHandler implements IResponseHandler {
     public void addTargetDates(Long startDate, Long endDate, List<Long> targetEpochKeys){
         targetEpochKeys.add(startDate);
         ListIterator<Long> iterator = targetEpochKeys.listIterator();
-        while (targetEpochKeys.get(targetEpochKeys.size()-1) < endDate){
+        while (targetEpochKeys.get(targetEpochKeys.size()-1) < endDate && targetEpochKeys.get(targetEpochKeys.size()-1) + Constants.DAY_EPOCH < endDate){
             targetEpochKeys.add(targetEpochKeys.get(targetEpochKeys.size()-1) + Constants.DAY_EPOCH);
         }
     }
-    private void appendTargetPlot(List<Long> targetEpochKeys, Data data, String symbol, boolean isCumulative){
+    private void appendTargetPlot(List<Long> targetEpochKeys, Data data, String symbol, boolean isCumulative, Long cappedTargetValue){
         List<Plot> plots = new ArrayList<>();
         double targetValue = data.getPlots().get(0).getValue();
         if(isCumulative){
-            targetEpochKeys.forEach(key -> {
-                double value = plots.size()==0 ? targetValue : plots.get(plots.size()-1).getValue() + targetValue;
-                Plot plot = new Plot(getIntervalKey(String.valueOf(key), Constants.Interval.day),value,symbol);
+            int size = targetEpochKeys.size();
+            for (int i = 0; i < size; i++) {
+                Long key = targetEpochKeys.get(i);
+                double value;
+                if (i == size - 1) {
+                    value = cappedTargetValue;
+                } else {
+                    value = plots.size() == 0 ? targetValue : plots.get(plots.size() - 1).getValue() + targetValue;
+                }
+                Plot plot = new Plot(getIntervalKey(String.valueOf(key), Constants.Interval.day), value, symbol);
                 plots.add(plot);
-            });
+            }
+
             data.setPlots(plots);
         }
     }

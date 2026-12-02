@@ -1,19 +1,14 @@
 package com.tarento.analytics.service.impl;
 
-import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 
-import org.elasticsearch.action.search.MultiSearchResponse;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import org.elasticsearch.action.search.SearchRequest;
-import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.search.aggregations.Aggregation;
-import org.elasticsearch.search.aggregations.Aggregations;
 import org.elasticsearch.search.aggregations.bucket.terms.ParsedLongTerms;
 import org.elasticsearch.search.aggregations.bucket.terms.Terms;
 import org.elasticsearch.search.aggregations.metrics.avg.ParsedAvg;
@@ -24,24 +19,21 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonParseException;
-import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.ConfigurationLoader;
 import com.tarento.analytics.constant.Constants;
+import org.egov.tracer.model.CustomException;
+
 import com.tarento.analytics.dao.ElasticSearchDao;
 import com.tarento.analytics.dto.AggregateRequestDto;
-import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.enums.ChartType;
-import com.tarento.analytics.exception.AINException;
 import com.tarento.analytics.model.ElasticSearchDictator;
 import com.tarento.analytics.model.KeyData;
-import com.tarento.analytics.model.Query;
-import com.tarento.analytics.model.ServiceQuery;
 import com.tarento.analytics.service.QueryService;
 import com.tarento.analytics.utils.ElasticProperties;
+import com.tarento.analytics.utils.RawQueryEnhancer;
 
 @Component
 public class QueryServiceImpl implements QueryService {
@@ -61,6 +53,9 @@ public class QueryServiceImpl implements QueryService {
 */
 	@Autowired
     private ConfigurationLoader configurationLoader;
+
+	@Autowired
+	private RawQueryEnhancer rawQueryEnhancer;
 
 	private static final Map<Integer, String> WeekDayMap = createMap();
 
@@ -451,8 +446,12 @@ public class QueryServiceImpl implements QueryService {
 			SearchRequest searchRequest = elasticSearchDao.buildElasticSearchQuery(dictator);
 			JsonNode querySegment = mapper.readTree(searchRequest.source().toString());
 			objectNode = (ObjectNode) querySegment;
-			JsonNode aggrNode = mapper.readTree(aggrQuery).get(Constants.JsonPaths.AGGS);
-			objectNode.put(Constants.JsonPaths.AGGS, mapper.readTree(aggrQuery).get(Constants.JsonPaths.AGGS));
+			JsonNode aggs = mapper.readTree(aggrQuery).get(Constants.JsonPaths.AGGS);
+			// Some queries (e.g. rawDocuments) intentionally have no aggs.
+			// Avoid serializing "aggs": null which ES rejects.
+			if (aggs != null && !aggs.isNull()) {
+				objectNode.set(Constants.JsonPaths.AGGS, aggs);
+			}
 		} catch (Exception ex) {
 			logger.error("Encountered an Exception while parsing the JSON : " + ex.getMessage());
 			throw new RuntimeException(ex);
@@ -460,5 +459,140 @@ public class QueryServiceImpl implements QueryService {
 	    return objectNode; 
 		
 	}
+
+	@Override
+	public ObjectNode getChartConfigurationQueryRaw(AggregateRequestDto request, JsonNode query, String indexName, String interval) {
+        String aggrQuery = query.get(Constants.JsonPaths.AGGREGATION_QUERY).asText();
+        if (interval != null && !interval.isEmpty())
+            aggrQuery = aggrQuery.replace(Constants.JsonPaths.INTERVAL_VAL, interval);
+        aggrQuery = substituteQueryParams(aggrQuery, query.get(Constants.JsonPaths.QUERY_PARAMS), request.getFilters(), indexName);
+        String rqMs = query.get(Constants.JsonPaths.REQUEST_QUERY_MAP).asText();
+        String dateReferenceField = query.get(Constants.JsonPaths.DATE_REF_FIELD).asText();
+        JsonNode requestQueryMaps = null;
+        ObjectMapper mapper = new ObjectMapper();
+        Map<String, Object> esFilterMap = new HashMap<>();
+        ObjectNode aggrNode;
+        try {
+            requestQueryMaps = new ObjectMapper().readTree(rqMs);
+            request.setEsFilters(esFilterMap);
+            if (query.get(Constants.JsonPaths.MODULE).asText().equals(Constants.Modules.COMMON) &&
+                    !request.getModuleLevel().equals(Constants.Modules.HOME_REVENUE) &&
+                    !request.getModuleLevel().equals(Constants.Modules.HOME_SERVICES)) {
+                request.getFilters().put(Constants.Filters.MODULE, request.getModuleLevel());
+            }
+            Iterator<Entry<String, Object>> filtersItr = request.getFilters().entrySet().iterator();
+            while (filtersItr.hasNext()) {
+                Entry<String, Object> entry = filtersItr.next();
+                if (null != requestQueryMaps.get(entry.getKey()) && !String.valueOf(entry.getValue()).equals(Constants.Filters.FILTER_ALL)) {
+                    // Filters in put filters are added as esfilters usign mapping in requestQueryMap
+                    String esQueryKey = requestQueryMaps.get(entry.getKey()).asText();
+                    request.getEsFilters().put(esQueryKey, entry.getValue());
+                }
+            }
+
+            ElasticSearchDictator dictator = elasticSearchDao.createSearchDictatorV2(request, indexName, "", dateReferenceField);
+
+            SearchRequest searchRequest = elasticSearchDao.buildElasticSearchQuery(dictator);
+
+            ObjectNode querySegmentNode = (ObjectNode) mapper.readTree(searchRequest.source().toString());
+            aggrNode = (ObjectNode) mapper.readTree(aggrQuery);
+
+            // Navigate to bool nodes
+            ObjectNode aggrBool = (ObjectNode) aggrNode
+                    .with("query")
+                    .with("bool");
+
+            ObjectNode queryBool = (ObjectNode) querySegmentNode
+                    .with("query")
+                    .with("bool");
+
+            // ----------- HANDLE MUST -----------
+            ArrayNode aggrMust = (ArrayNode) aggrBool.withArray("must");
+            JsonNode queryMust = queryBool.get("must");
+
+            if (queryMust != null && queryMust.isArray()) {
+                for (JsonNode mustClause : queryMust) {
+                    aggrMust.add(mustClause);
+                }
+            }
+
+            // ----------- HANDLE FILTER (terms) -----------
+            ArrayNode aggrFilter = (ArrayNode) aggrBool.withArray("filter");
+            JsonNode queryFilter = queryBool.get("filter");
+
+            if (queryFilter != null && queryFilter.isArray()) {
+                for (JsonNode filterClause : queryFilter) {
+                    aggrFilter.add(filterClause);
+                }
+            }
+
+            // Request-driven filtering, sorting and continuation paging. No-op unless the caller
+            // asked for them, so an unchanged request still emits the configured query verbatim.
+            rawQueryEnhancer.enhance(aggrNode, request, query);
+
+        } catch (CustomException ex) {
+            // A caller-input error, not a parsing failure: let the tracer advice turn it into a
+            // structured 400 instead of wrapping it into an anonymous 500.
+            throw ex;
+        } catch (Exception ex) {
+            logger.error("Encountered an Exception while parsing the JSON: {}", ex.getMessage(), ex);
+            throw new RuntimeException(ex);
+        }
+        return aggrNode;
+
+    }
+
+    /**
+     * Substitutes ${name tokens in aggrQuery from the chart's "queryParams" node.
+     *
+     * queryParams is both the whitelist and the source of defaults: a request filter is only
+     * honoured if a param of that name is declared there. A request key that is not declared
+     * cannot reach the query at all - it is not substituted here, and it is not turned into an
+     * esFilter either unless requestQueryMap maps it.
+     *
+     * Substitution happens BEFORE the string is parsed as JSON, so an unchecked value could
+     * close a quote and restructure the query. Declared-numeric params are therefore coerced
+     * through BigDecimal and fall back to the default if the request value is not a number.
+     *
+     * Charts with no queryParams node are untouched, so existing configs behave identically.
+     */
+    private String substituteQueryParams(String aggrQuery, JsonNode declared, Map<String, Object> filters, String indexName) {
+        if (declared != null && declared.isObject()) {
+            Iterator<Entry<String, JsonNode>> declaredItr = declared.fields();
+            while (declaredItr.hasNext()) {
+                Entry<String, JsonNode> declaredParam = declaredItr.next();
+                String token = "${" + declaredParam.getKey() + "}";
+                if (!aggrQuery.contains(token)) continue;
+
+                JsonNode defaultValue = declaredParam.getValue();
+                String value = defaultValue.asText();
+                Object override = filters != null ? filters.get(declaredParam.getKey()) : null;
+                if (override != null) {
+                    if (defaultValue.isNumber()) {
+                        try {
+                            value = new java.math.BigDecimal(String.valueOf(override)).toPlainString();
+                        } catch (NumberFormatException nfe) {
+                            logger.warn("Non-numeric override '{}' for numeric query param '{}' on index {} - keeping default {}",
+                                    override, declaredParam.getKey(), indexName, value);
+                        }
+                    } else if (defaultValue.isBoolean()) {
+                        value = String.valueOf(Boolean.parseBoolean(String.valueOf(override)));
+                    }
+                    // Non-numeric, non-boolean params are deliberately not overridable: there is
+                    // no safe way to inline a free-text value into a query that is still a string.
+                }
+                aggrQuery = aggrQuery.replace(token, value);
+            }
+        }
+
+        // A token left standing means the chart uses a param it never declared. Failing here
+        // names the chart and the fix; letting it through surfaces as a Jackson parse error at
+        // some character offset instead.
+        if (aggrQuery.contains("${")) {
+            throw new IllegalStateException("Unresolved query param token in aggrQuery for index "
+                    + indexName + " - declare it under the chart's queryParams. Query: " + aggrQuery);
+        }
+        return aggrQuery;
+    }
 
 }
