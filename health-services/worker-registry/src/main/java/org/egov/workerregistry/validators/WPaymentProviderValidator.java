@@ -3,6 +3,7 @@ package org.egov.workerregistry.validators;
 import lombok.extern.slf4j.Slf4j;
 import org.egov.common.models.Error;
 import org.egov.common.validator.Validator;
+import org.egov.workerregistry.config.BankAccountLengthConfig;
 import org.egov.workerregistry.constants.WorkerRegistryConstants;
 import org.egov.workerregistry.web.models.Worker;
 import org.egov.workerregistry.web.models.WorkerBulkRequest;
@@ -25,8 +26,14 @@ import static org.egov.common.utils.CommonUtils.populateErrorDetails;
 public class WPaymentProviderValidator implements Validator<WorkerBulkRequest, Worker> {
 
     private static final Pattern ALPHANUMERIC = Pattern.compile("^[A-Za-z0-9]{1,35}$");
-    private static final Pattern NUMERIC_10 = Pattern.compile("^[0-9]{10}$");
+    private static final Pattern NUMERIC = Pattern.compile("^[0-9]+$");
     private static final Pattern BANK_CODE = Pattern.compile("^$|^[0-9]{3}$|^[0-9]{9}$");
+
+    private final BankAccountLengthConfig bankAccountLengthConfig;
+
+    public WPaymentProviderValidator(BankAccountLengthConfig bankAccountLengthConfig) {
+        this.bankAccountLengthConfig = bankAccountLengthConfig;
+    }
 
     @Override
     public Map<Worker, List<Error>> validate(WorkerBulkRequest request) {
@@ -64,9 +71,13 @@ public class WPaymentProviderValidator implements Validator<WorkerBulkRequest, W
         if (!StringUtils.hasText(worker.getBankAccount())) {
             addError(worker, WorkerRegistryConstants.MISSING_BANK_ACCOUNT,
                     "Bank Account is required for Bank payment provider", errorDetailsMap);
-        } else if (!NUMERIC_10.matcher(worker.getBankAccount()).matches()) {
-            addError(worker, WorkerRegistryConstants.INVALID_BANK_ACCOUNT,
-                    "Bank Account must be exactly 10 digits", errorDetailsMap);
+        } else {
+            int requiredLength = bankAccountLengthConfig.getLength(worker.getTenantId());
+            String bankAccount = worker.getBankAccount();
+            if (bankAccount.length() != requiredLength || !NUMERIC.matcher(bankAccount).matches()) {
+                addError(worker, WorkerRegistryConstants.INVALID_BANK_ACCOUNT,
+                        "Bank Account must be exactly " + requiredLength + " digits", errorDetailsMap);
+            }
         }
         String bankCode = worker.getBankCode() != null ? worker.getBankCode() : "";
         if (!BANK_CODE.matcher(bankCode).matches()) {
