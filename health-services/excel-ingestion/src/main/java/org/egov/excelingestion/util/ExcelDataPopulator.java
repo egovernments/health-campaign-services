@@ -586,7 +586,7 @@ public class ExcelDataPopulator {
      * BANK provider:
      *   payeeName        — required; max 35 chars when beneficiaryCode is filled, else max 100
      *   beneficiaryCode  — required; max 35 chars
-     *   bankAccount      — required; must be exactly 10 numeric digits
+     *   bankAccount      — required; must be exactly 9 numeric digits
      *   bankCode         — required; must be empty, 3 digits, or 9 digits
      *
      * MTN provider:
@@ -659,9 +659,9 @@ public class ExcelDataPopulator {
             addPayeeCfRule(cf, maxRow, bankAccountIdx,
                     "AND($" + p + "3=\"BANK\",LEN(TRIM($" + a + "3))=0)");
 
-            // Non-empty: exactly 10 numeric digits (BANK only) or contains whitespace (any provider)
+            // Non-empty: exactly 9 numeric digits (BANK only) or contains whitespace (any provider)
             addPayeeCfRule(cf, maxRow, bankAccountIdx,
-                    "AND($" + a + "3<>\"\",OR(AND($" + p + "3=\"BANK\",OR(LEN($" + a + "3)<>10,NOT(ISNUMBER(VALUE($" + a + "3))))),LEN($" + a + "3)<>LEN(SUBSTITUTE($" + a + "3,\" \",\"\"))))");
+                    "AND($" + a + "3<>\"\",OR(AND($" + p + "3=\"BANK\",OR(LEN($" + a + "3)<>9,NOT(ISNUMBER(VALUE($" + a + "3))))),LEN($" + a + "3)<>LEN(SUBSTITUTE($" + a + "3,\" \",\"\"))))");
         }
 
         // --- bankCode ---

@@ -3,7 +3,7 @@ interface PaymentValidationResult {
     errors: string[];
 }
 
-const BANK_ACCOUNT_PATTERN = /^[0-9]{10}$/;
+const BANK_ACCOUNT_PATTERN = /^[0-9]{9}$/;
 const BANK_CODE_PATTERN = /^$|^[0-9]{3}$|^[0-9]{9}$/;
 export const ALPHANUMERIC_PATTERN = /^[A-Za-z0-9]{1,35}$/;
 
@@ -31,7 +31,7 @@ export function validatePaymentFields(workerData: {
         if (!workerData.bankAccount?.trim()) {
             errors.push("Bank Account is required for BANK payment provider.");
         } else if (!BANK_ACCOUNT_PATTERN.test(workerData.bankAccount.trim())) {
-            errors.push("Bank Account must be exactly 10 digits.");
+            errors.push("Bank Account must be exactly 9 digits.");
         }
         const bankCode = workerData.bankCode?.trim() || "";
         if (!BANK_CODE_PATTERN.test(bankCode)) {
