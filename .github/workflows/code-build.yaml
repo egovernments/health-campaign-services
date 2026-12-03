@@ -13,9 +13,9 @@ on:
         description: "Build from Branch — pick the branch whose code is built"
         required: true
         type: choice
-        default: customize-2.1-worker-registry-bank-account-length
+        default: customize-2.1-worker-registry-bankaccnum-length-01
         options:
-          - customize-2.1-worker-registry-bank-account-length
+          - customize-2.1-worker-registry-bankaccnum-length-01
           - master
           - develop
           - "0.2"
