@@ -13,8 +13,9 @@ on:
         description: "Build from Branch — pick the branch whose code is built"
         required: true
         type: choice
-        default: master
+        default: master-ekfrazo-bankaccnum-02
         options:
+          - master-ekfrazo-bankaccnum-02
           - master
           - develop
           - "0.2"
