@@ -24,7 +24,6 @@ No PVC is required as files don't need to persist after upload.
 """
 
 import os
-import json
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -34,6 +33,8 @@ from airflow.models import Variable
 
 from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator
 from kubernetes.client import models as k8s_models
+
+from common.kafka_status import push_status_event
 
 logger = logging.getLogger("airflow.task")
 logger.setLevel(logging.INFO)
@@ -70,20 +71,14 @@ IS_CENTRAL_INSTANCE_ENABLED = os.getenv("IS_CENTRAL_INSTANCE_ENABLED", "true")
 # Limits: Maximum allowed resources
 CONTAINER_RESOURCES = k8s_models.V1ResourceRequirements(
     requests={
-        "memory": "128Mi",   # Start with minimal memory
+        "memory": "512Mi",   # Enough headroom for large datasets
         "cpu": "100m"        # 0.1 CPU cores
     },
     limits={
-        "memory": "2Gi",     # Max 2GB memory
+        "memory": "6Gi",     # 6GB to handle 6.5 lakh record datasets
         "cpu": "1000m"       # Max 1 CPU core
     }
 )
-
-#Kafka config
-KAFKA_BROKER = os.getenv("KAFKA_BROKER")
-
-if not KAFKA_BROKER:
-    raise ValueError("Missing required field: KAFKA_BROKER")
 
 # -------------------------------------------------
 # HELPER FUNCTIONS
@@ -511,6 +506,68 @@ def compute_range(campaign, now, is_final=False, remaining_days=0):
     return (start, end)
 
 
+def pod_failure_callback(context):
+    """
+    on_failure_callback for the campaign_pods mapped task.
+
+    Catches Kubernetes-level failures (image pull errors, OOM kill, startup
+    timeout, node eviction) that happen before main.py's own error handling
+    inside the pod ever gets a chance to run, and reports them via the same
+    status pipeline as everything else.
+    """
+    try:
+        ti = context["ti"]
+        map_index = ti.map_index
+        env_list = ti.xcom_pull(task_ids="build_payload") or []
+
+        if map_index is None or map_index < 0 or map_index >= len(env_list):
+            logger.warning(
+                "pod_failure_callback: cannot resolve map_index=%s against %d build_payload entries",
+                map_index, len(env_list)
+            )
+            return
+
+        env_dict = env_list[map_index]
+        campaign_like = {
+            "campaignIdentifier": env_dict.get("CAMPAIGN_IDENTIFIER"),
+            "identifierType": env_dict.get("IDENTIFIER_TYPE"),
+            "reportName": env_dict.get("REPORT_NAME"),
+            "triggerFrequency": env_dict.get("TRIGGER_FREQUENCY"),
+            "triggerTime": env_dict.get("TRIGGER_TIME"),
+            "tenantId": env_dict.get("TENANT_ID"),
+        }
+
+        # env_dict values are all strings (coerced for the K8s API) - parse back to
+        # their real types, defaulting to None on anything empty/unparseable.
+        def _parse_int(raw):
+            try:
+                return int(raw) if raw else None
+            except (TypeError, ValueError):
+                return None
+
+        def _parse_float(raw):
+            try:
+                return float(raw) if raw else None
+            except (TypeError, ValueError):
+                return None
+
+        triggered_ms = _parse_int(env_dict.get("REPORT_TRIGGERED_TIME_MS"))
+
+        push_status_event(
+            "POD_INFRA_FAILED",
+            campaign_like,
+            dag_id=env_dict.get("DAG_ID") or "hcm_dynamic_campaigns",
+            dag_run_id=env_dict.get("DAG_RUN_ID"),
+            error_message=str(context.get("exception")) if context.get("exception") else "Pod execution failed",
+            report_triggered_time_ms=triggered_ms,
+            report_triggered_time=env_dict.get("REPORT_TRIGGERED_TIME") or None,
+            expected_rows=_parse_int(env_dict.get("EXPECTED_ROWS")),
+            expected_generation_time_seconds=_parse_float(env_dict.get("EXPECTED_GENERATION_TIME_SECONDS")),
+        )
+    except Exception:
+        logger.exception("pod_failure_callback itself failed")
+
+
 # ============================
 #       DAG DEFINITION
 # ============================
@@ -601,10 +658,29 @@ with DAG(
         env_list = []
         now = datetime.now(UTC)
 
+        # Fallback "actual triggered time" for runs that bypass the scheduler (e.g. a
+        # direct/custom trigger) and therefore never set reportTriggeredTimeMs/
+        # reportTriggeredTime on the incoming campaign dicts. context["dag_run"].start_date
+        # is Airflow's own record of when this run actually started - unlike logical_date,
+        # it can't be set to an arbitrary value by whoever triggered the DAG.
+        fallback_triggered_dt = context["dag_run"].start_date or now
+        fallback_triggered_time_ms = int(fallback_triggered_dt.timestamp() * 1000)
+        fallback_triggered_time_iso = fallback_triggered_dt.isoformat()
+
         for idx, c in enumerate(matches, 1):
             # Required fields - already validated by scheduler DAG
             campaign_identifier = c.get("campaignIdentifier")
             identifier_type = c.get("identifierType")
+            # Prefer the scheduler's stamped value (identical across every row for a
+            # scheduler-initiated run) - fall back to this run's own start_date otherwise.
+            report_triggered_time_ms = c.get("reportTriggeredTimeMs", fallback_triggered_time_ms)
+            report_triggered_time_iso = c.get("reportTriggeredTime", fallback_triggered_time_iso)
+            # Estimates computed once by airflow-trigger-service's trigger_dag (only ever
+            # set for UI-originated CUSTOM runs) - threaded through unchanged, same
+            # "stamp once, carry through" pattern as report_triggered_time_ms, so every
+            # event for this run (including this SKIPPED/TRIGGERED one) carries them.
+            expected_rows = c.get("expectedRows")
+            expected_generation_time_seconds = c.get("expectedGenerationTimeSeconds")
             report_name = c.get("reportName")
             frequency = c.get("triggerFrequency", "Daily")
             report_start_time = c.get("reportStartTime", "00:00:00")
@@ -620,20 +696,37 @@ with DAG(
             logger.info("  Frequency: %s", frequency)
             logger.info("  Report time window: %s to %s", report_start_time, report_end_time)
             logger.info("  Trigger time: %s", trigger_time)
+            logger.info(
+                "  expectedRows=%s expectedGenerationTimeSeconds=%s (from conf.matched_campaigns - "
+                "null here means trigger_dag either didn't set it or this run predates that stamping)",
+                expected_rows, expected_generation_time_seconds,
+            )
             if is_final_report:
                 logger.info("  ⚡ FINAL REPORT: Covering %d remaining days", remaining_days)
 
             # Check if frequency is due (DAILY/WEEKLY/MONTHLY)
             # Final reports bypass frequency check (campaign ending mid-cycle)
             if not is_final_report and not frequency_due(c, now):
-                logger.info("  ⏭️ SKIP: Frequency not due (%s)", frequency)
+                reason = f"Frequency not due ({frequency})"
+                logger.info("  ⏭️ SKIP: %s", reason)
+                push_status_event(
+                    "SKIPPED", c, dag_id=dag_id, dag_run_id=dag_run_id, error_message=reason,
+                    report_triggered_time_ms=report_triggered_time_ms, report_triggered_time=report_triggered_time_iso,
+                    expected_rows=expected_rows, expected_generation_time_seconds=expected_generation_time_seconds,
+                )
                 continue
 
             # Check if first day AND report would cover yesterday's data
             # On first day, only allow if reportEndTime < triggerTime (report covers today)
             # Skip if reportEndTime >= triggerTime (would try to report yesterday before campaign existed)
             if is_first_day(c, now) and not should_report_today(c, now):
-                logger.info("  ⏭️ SKIP: First day and report would cover yesterday (no data exists)")
+                reason = "First day and report would cover yesterday (no data exists)"
+                logger.info("  ⏭️ SKIP: %s", reason)
+                push_status_event(
+                    "SKIPPED", c, dag_id=dag_id, dag_run_id=dag_run_id, error_message=reason,
+                    report_triggered_time_ms=report_triggered_time_ms, report_triggered_time=report_triggered_time_iso,
+                    expected_rows=expected_rows, expected_generation_time_seconds=expected_generation_time_seconds,
+                )
                 continue
 
             # Calculate report date range based on frequency
@@ -643,6 +736,13 @@ with DAG(
             logger.info("  Date range: %s to %s",
                     start_dt.strftime("%Y-%m-%d %H:%M:%S"),
                     end_dt.strftime("%Y-%m-%d %H:%M:%S"))
+
+            # Same string, byte-for-byte, that main.py builds later for this run's own
+            # events (main.py: f"{START_DATE}_{END_DATE}") - computed once here from the
+            # same start_dt/end_dt so the TRIGGERED row's reportRange already matches what
+            # POD_STARTED/REPORT_COMPLETED will show for this same run, instead of being
+            # empty until the pod's own events arrive.
+            report_dates_str = f"{start_dt.strftime('%Y-%m-%d %H:%M:%S%z')}_{end_dt.strftime('%Y-%m-%d %H:%M:%S%z')}"
 
             # Build folder structure for temporary storage
             # Format: /app/REPORTS_GENERATION/FINAL_REPORTS/<campaign_identifier>/<report>/<frequency>/
@@ -700,13 +800,39 @@ with DAG(
                 "DAG_RUN_ID" : dag_run_id,
                 "DAG_ID" : dag_id,
 
+                # Actual moment this run was triggered (distinct from TRIGGER_TIME, which is
+                # just the configured time-of-day) - same value across every status row for
+                # this run, whether pushed from the DAGs or from inside the pod.
+                "REPORT_TRIGGERED_TIME_MS" : report_triggered_time_ms,
+                "REPORT_TRIGGERED_TIME" : report_triggered_time_iso,
+
+                # Estimates from airflow-trigger-service's trigger_dag (UI-originated CUSTOM
+                # runs only) - threaded through so the pod's own status pushes carry them too.
+                "EXPECTED_ROWS" : expected_rows,
+                "EXPECTED_GENERATION_TIME_SECONDS" : expected_generation_time_seconds,
+
                 #Kafka configurations
                 "CUSTOM_REPORTS_AUTOMATION_TOPIC" : os.getenv("CUSTOM_REPORTS_AUTOMATION_TOPIC"),
-                "KAFKA_BROKER" : KAFKA_BROKER,
-                "IS_CENTRAL_INSTANCE_ENABLED" : IS_CENTRAL_INSTANCE_ENABLED
+                "KAFKA_BROKER" : os.getenv("KAFKA_BROKER"),
+                "IS_CENTRAL_INSTANCE_ENABLED" : IS_CENTRAL_INSTANCE_ENABLED,
+                "CREATED_BY" : c.get("createdBy", ""),
+                "CREATED_TIME" : c.get("createdTime", "")
             }
 
+            # Kubernetes' EnvVar.value is strictly a string - the K8s API rejects the
+            # entire pod creation (400 Bad Request) if any value is a raw JSON number/bool/null,
+            # which can happen since env_dict pulls some values straight from the DAG run's
+            # conf (untyped, whatever the trigger caller sent). Coerce defensively so a bad
+            # value in one field can never block pod creation for the whole batch.
+            env_dict = {k: ("" if v is None else str(v)) for k, v in env_dict.items()}
+
             env_list.append(env_dict)
+            push_status_event(
+                "TRIGGERED", c, dag_id=dag_id, dag_run_id=dag_run_id,
+                report_triggered_time_ms=report_triggered_time_ms, report_triggered_time=report_triggered_time_iso,
+                expected_rows=expected_rows, expected_generation_time_seconds=expected_generation_time_seconds,
+                report_dates=report_dates_str,
+            )
 
         logger.info("=" * 80)
         logger.info("PAYLOAD BUILT: %d environment configurations", len(env_list))
@@ -739,6 +865,7 @@ with DAG(
         # Kubernetes configuration
         namespace=K8S_NAMESPACE,
         image=REPORT_IMAGE,
+        node_selector={"kubernetes.io/arch": "arm64"},
 
         # No cmds/arguments needed - Dockerfile ENTRYPOINT handles execution
         # Dockerfile should contain: ENTRYPOINT ["python3", "/app/main.py"]
@@ -755,7 +882,8 @@ with DAG(
 
         # Pod behavior
         get_logs=True,                    # Stream pod logs to Airflow task logs
-        is_delete_operator_pod=False,      # Delete pod after completion (cleanup)
+        is_delete_operator_pod=False,     # Keep pod after failure so logs/events can be inspected
+        log_events_on_failure=True,       # Dump K8s pod events to Airflow logs on failure
         in_cluster=True,                  # Running inside Kubernetes cluster
         startup_timeout_seconds=600,      # Wait up to 10 minutes for pod to start
 
@@ -778,7 +906,13 @@ with DAG(
         labels={
             "app": "hcm-reports",
             "managed-by": "airflow"
-        }
+        },
+
+        # Reports a POD_INFRA_FAILED status event for K8s-level failures (image pull,
+        # OOM kill, startup timeout, node eviction) that never reach main.py's own
+        # error handling inside the pod.
+        on_failure_callback=pod_failure_callback,
+
     ).expand(
         # ✅ CRITICAL: .expand() creates dynamic tasks
         # Each env dict becomes a separate pod with those environment variables
