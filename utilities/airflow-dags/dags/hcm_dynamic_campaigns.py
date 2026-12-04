@@ -866,6 +866,16 @@ with DAG(
         namespace=K8S_NAMESPACE,
         image=REPORT_IMAGE,
         node_selector={"kubernetes.io/arch": "arm64"},
+        # arm64 nodes are tainted arm64-only=true:NoSchedule; without this toleration
+        # the pod stays Pending ("untolerated taint(s)").
+        tolerations=[
+            k8s_models.V1Toleration(
+                key="arm64-only",
+                operator="Equal",
+                value="true",
+                effect="NoSchedule",
+            )
+        ],
 
         # No cmds/arguments needed - Dockerfile ENTRYPOINT handles execution
         # Dockerfile should contain: ENTRYPOINT ["python3", "/app/main.py"]
