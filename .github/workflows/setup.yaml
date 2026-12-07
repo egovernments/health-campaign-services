@@ -115,9 +115,10 @@ on:
           - HCMPRE-240
           - HCMPRE-2431-migration-local-setup
           - HCMPRE-2493-analytics-raw-response-transform-6574c7a
-          - HCMPRE-2493-trivy-fixes
+          - HCMPRE-2493-spring-boot-4
           - HCMPRE-2525
           - HCMPRE-2548
+          - HCMPRE-2552-clone-app-config-order
           - HCMPRE-2618-HouseholdType
           - HCMPRE-2638
           - HCMPRE-2656-HCM-Services-Household
@@ -233,7 +234,6 @@ on:
           - HLM-4307
           - HLM-4496-individual-uuid-changes
           - HLM-4879
-          - HLM-4894
       auth_mode:
         description: "Code Build /actions sign-in method (full mode; defaults to your last pick)"
         type: choice
