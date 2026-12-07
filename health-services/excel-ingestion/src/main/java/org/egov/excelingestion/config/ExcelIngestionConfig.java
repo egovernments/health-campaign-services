@@ -40,6 +40,20 @@ public class ExcelIngestionConfig {
     @Value("${egov.campaign.host}")
     private String campaignHost;
 
+    // PDI service: WorldPop population per boundary code for the target sheet
+    @Value("${egov.pdi.host:http://localhost:8080/}")
+    private String pdiHost;
+
+    @Value("${egov.pdi.boundary.population.search.path:population/v1/boundary-population/_search}")
+    private String pdiBoundaryPopulationSearchPath;
+
+    // Connect and read timeout for the PDI call only, so a hung PDI cannot hang sheet generation
+    @Value("${egov.pdi.timeout.ms:10000}")
+    private int pdiTimeoutMs;
+
+    @Value("${egov.pdi.enabled:false}")
+    private boolean pdiEnabled;
+
     @Value("${excel.ingestion.outside.household.campaign.types:POLIO}")
     private List<String> outsideHouseholdCampaignTypes;
 
@@ -196,6 +210,10 @@ public class ExcelIngestionConfig {
 
     public String getMdmsSearchUrl() {
         return mdmsHost + mdmsSearchPath;
+    }
+
+    public String getPdiBoundaryPopulationSearchUrl() {
+        return pdiHost + pdiBoundaryPopulationSearchPath;
     }
 
     public String getCampaignDataSearchUrl() {

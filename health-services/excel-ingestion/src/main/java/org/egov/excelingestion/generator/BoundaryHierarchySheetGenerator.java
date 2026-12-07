@@ -7,6 +7,7 @@ import org.egov.excelingestion.exception.CustomExceptionHandler;
 import org.egov.excelingestion.service.BoundaryService;
 import org.egov.excelingestion.service.CampaignService;
 import org.egov.excelingestion.service.MDMSService;
+import org.egov.excelingestion.service.PopulationService;
 import org.egov.excelingestion.util.BoundaryUtil;
 import org.egov.excelingestion.util.SchemaColumnDefUtil;
 import org.egov.excelingestion.web.models.*;
@@ -24,23 +25,31 @@ import java.util.*;
 @Slf4j
 public class BoundaryHierarchySheetGenerator implements IExcelPopulatorSheetGenerator {
 
+    // PDI columns defined in the MDMS target schema, and the PDI group that fills each one
+    private static final Map<String, String> PDI_COLUMN_TO_GROUP = Map.of(
+            "HCM_ADMIN_CONSOLE_PDI_TOTAL", "total",
+            "HCM_ADMIN_CONSOLE_PDI_UNDER5", "under5");
+
     private final BoundaryService boundaryService;
     private final BoundaryUtil boundaryUtil;
     private final MDMSService mdmsService;
     private final CampaignService campaignService;
     private final CustomExceptionHandler exceptionHandler;
     private final SchemaColumnDefUtil schemaColumnDefUtil;
+    private final PopulationService populationService;
 
     public BoundaryHierarchySheetGenerator(BoundaryService boundaryService, BoundaryUtil boundaryUtil,
                                           MDMSService mdmsService, CampaignService campaignService,
                                           CustomExceptionHandler exceptionHandler,
-                                          SchemaColumnDefUtil schemaColumnDefUtil) {
+                                          SchemaColumnDefUtil schemaColumnDefUtil,
+                                          PopulationService populationService) {
         this.boundaryService = boundaryService;
         this.boundaryUtil = boundaryUtil;
         this.mdmsService = mdmsService;
         this.campaignService = campaignService;
         this.exceptionHandler = exceptionHandler;
         this.schemaColumnDefUtil = schemaColumnDefUtil;
+        this.populationService = populationService;
     }
 
     @Override
@@ -118,6 +127,9 @@ public class BoundaryHierarchySheetGenerator implements IExcelPopulatorSheetGene
                 }
             }
             
+            // After the merge above, so fresh PDI figures replace any saved PDI values
+            fillPdiColumns(boundaryData, schemaColumns, tenantId, hierarchyType, requestInfo);
+
             return SheetGenerationResult.builder()
                     .columnDefs(boundaryColumns)
                     .data(boundaryData)
@@ -281,6 +293,46 @@ public class BoundaryHierarchySheetGenerator implements IExcelPopulatorSheetGene
         return data;
     }
     
+    /**
+     * Fills the PDI columns from the PDI service. Only columns the MDMS target schema defines
+     * are filled, so nothing changes until the schema has them. PDI is called only when the
+     * feature flag is on; if it has no figure for a boundary, the cell is left empty.
+     */
+    private void fillPdiColumns(List<Map<String, Object>> rows, List<ColumnDef> schemaColumns,
+                                String tenantId, String hierarchyType, RequestInfo requestInfo) {
+        Map<String, String> columnsInSchema = new LinkedHashMap<>();
+        for (ColumnDef column : schemaColumns) {
+            String group = PDI_COLUMN_TO_GROUP.get(column.getName());
+            if (group != null) {
+                columnsInSchema.put(column.getName(), group);
+            }
+        }
+        if (columnsInSchema.isEmpty() || rows.isEmpty()) {
+            return;
+        }
+
+        List<String> boundaryCodes = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Object code = row.get(ProcessingConstants.BOUNDARY_CODE_COLUMN_KEY);
+            if (code != null) {
+                boundaryCodes.add(code.toString());
+            }
+        }
+        Map<String, Map<String, Object>> populationByCode = populationService.fetchPopulation(
+                tenantId, hierarchyType, boundaryCodes, new ArrayList<>(columnsInSchema.values()), requestInfo);
+        if (populationByCode.isEmpty()) {
+            return;
+        }
+
+        for (Map<String, Object> row : rows) {
+            Object code = row.get(ProcessingConstants.BOUNDARY_CODE_COLUMN_KEY);
+            Map<String, Object> population = code == null ? null : populationByCode.get(code.toString());
+            for (Map.Entry<String, String> entry : columnsInSchema.entrySet()) {
+                row.put(entry.getKey(), population == null ? null : population.get(entry.getValue()));
+            }
+        }
+    }
+
     private String getCampaignNumberFromReferenceId(String referenceId, String tenantId, RequestInfo requestInfo) {
         try {
             log.info("Searching campaign by reference ID: {}", referenceId);
