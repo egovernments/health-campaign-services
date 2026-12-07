@@ -1,15 +1,13 @@
 import config from "../config";
 import { createMdmsData, searchMDMSDataViaV2Api } from "../api/coreApis";
 import { MDMSModels } from "../models";
-import { AppModuleName, CampaignNumber, CampaignTemplateId, MdmsSchemaCode, TenantId } from "../config/models/brandedTypes";
+import { AppModuleName, CampaignNumber, MdmsSchemaCode, TenantId } from "../config/models/brandedTypes";
 import { RequestInfo } from "../config/models/requestInfoSchema";
 import { logger } from "./logger";
 import { sleep } from "./timeUtils";
 
 type MdmsRow = MDMSModels.MDMSv2Response["mdms"][number];
 type CopyResult = { created: number; failed: MdmsRow[] };
-/** Whose app configuration a record is: a campaign's, or a campaign template's (its `project`). */
-type AppConfigOwner = CampaignNumber | CampaignTemplateId;
 
 /** The schemas of a campaign's app configuration: the console editor's pages and flow lists, and the modules the app downloads. */
 export function appConfigSchemas(): { pages: MdmsSchemaCode; flows: MdmsSchemaCode; modules: MdmsSchemaCode } {
@@ -43,18 +41,14 @@ export async function searchAllMdmsRows(
     }
 }
 
-/** The value with every `project` equal to the source changed to the target (the record's, its flows' and pages'); other values stay, as a template id may equal a flow or module name. */
-export function replaceProject(value: unknown, from: AppConfigOwner, to: AppConfigOwner): unknown {
-    if (Array.isArray(value)) return value.map((item) => replaceProject(item, from, to));
+/** The value with the source campaign number replaced by the clone's wherever it appears, as a record's, flow's and page's project hold it. */
+export function replaceCampaignNumber(value: unknown, from: CampaignNumber, to: CampaignNumber): unknown {
+    if (value === from) return to;
+    if (Array.isArray(value)) return value.map((item) => replaceCampaignNumber(item, from, to));
     if (value && typeof value === "object") {
-        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key === "project" && item === from ? to : replaceProject(item, from, to)]));
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceCampaignNumber(item, from, to)]));
     }
     return value;
-}
-
-/** The record id with every whole dot-separated part equal to the source swapped; only used to skip records the target has, so a miss just meets MDMS's duplicate check. */
-export function swapOwnerInId(uniqueIdentifier: string, from: AppConfigOwner, to: AppConfigOwner): string {
-    return uniqueIdentifier.split(".").map((part) => (part === from ? to : part)).join(".");
 }
 
 /** Creates one row, trying again a configured number of times; a duplicate means an earlier try already saved it. */
@@ -84,22 +78,22 @@ export async function copyCampaignMdmsRows(
     schemaCode: MdmsSchemaCode,
     sourceRows: MdmsRow[],
     cloneRows: MdmsRow[],
-    from: AppConfigOwner,
-    to: AppConfigOwner,
+    from: CampaignNumber,
+    to: CampaignNumber,
     requestInfo: RequestInfo
 ): Promise<CopyResult> {
     const existing = new Set(cloneRows.map((row) => row.uniqueIdentifier));
     const failed: MdmsRow[] = [];
     let created = 0;
     for (const row of [...sourceRows].reverse()) {
-        const uniqueIdentifier = swapOwnerInId(row.uniqueIdentifier, from, to);
+        const uniqueIdentifier = row.uniqueIdentifier.split(from).join(to);
         if (!row.data || existing.has(uniqueIdentifier)) continue;
         try {
-            await createMdmsRowWithRetry(tenantId, schemaCode, replaceProject(row.data, from, to), requestInfo);
+            await createMdmsRowWithRetry(tenantId, schemaCode, replaceCampaignNumber(row.data, from, to), requestInfo);
             existing.add(uniqueIdentifier);
             created++;
         } catch (error) {
-            logger.error(`App config of ${to}: could not copy ${schemaCode} ${row.uniqueIdentifier} from ${from}`, error);
+            logger.error(`Clone ${to}: could not copy ${schemaCode} ${row.uniqueIdentifier} of ${from}`, error);
             failed.push(row);
         }
     }
@@ -107,25 +101,25 @@ export async function copyCampaignMdmsRows(
 }
 
 /** Waits until the clone's rows are searchable, as MDMS saves them later through Kafka; never throws, the copy goes on either way. */
-export async function waitUntilSearchable(tenantId: TenantId, schemaCode: MdmsSchemaCode, to: AppConfigOwner, expected: number): Promise<boolean> {
+export async function waitUntilSearchable(tenantId: TenantId, schemaCode: MdmsSchemaCode, to: CampaignNumber, expected: number): Promise<boolean> {
     const { appConfigCloneConfirmRetries: retries, appConfigCloneConfirmPollIntervalMs: interval } = config.values;
     for (let attempt = 1; attempt <= retries; attempt++) {
         try {
             if ((await searchAllMdmsRows(tenantId, schemaCode, { project: to })).length >= expected) return true;
         } catch (error) {
-            logger.warn(`App config of ${to}: could not search ${schemaCode}`, error);
+            logger.warn(`Clone ${to}: could not search ${schemaCode}`, error);
         }
         if (attempt < retries) await sleep(interval);
     }
-    logger.error(`App config of ${to}: ${schemaCode} rows still not all searchable after ${retries} checks; its modules are copied anyway`);
+    logger.error(`Clone ${to}: ${schemaCode} rows still not all searchable after ${retries} checks; its modules are copied anyway`);
     return false;
 }
 
-/** Copies a campaign's or a template's app configuration to a campaign as it stands and returns every module the target then has; all MDMS reads come before any write, so a failed read leaves the target untouched. */
+/** Copies the source's app configuration to its clone as it stands and returns every module the clone then has; all MDMS reads come before any write, so a failed read leaves the clone untouched. */
 export async function copyAppConfigFromSource(
     tenantId: TenantId,
-    from: AppConfigOwner,
-    to: AppConfigOwner,
+    from: CampaignNumber,
+    to: CampaignNumber,
     requestInfo: RequestInfo
 ): Promise<AppModuleName[]> {
     const schemas = appConfigSchemas();
@@ -144,14 +138,14 @@ export async function copyAppConfigFromSource(
     if (flows.created) await waitUntilSearchable(tenantId, schemas.flows, to, cloneFlows.length + flows.created);
     const modules = await copyCampaignMdmsRows(tenantId, schemas.modules, sourceModules, cloneModules, from, to, requestInfo);
     logIncompleteModules(to, from, [...pages.failed, ...flows.failed, ...modules.failed]);
-    logger.info(`App config of ${to}: copied ${modules.created}/${sourceModules.length} app modules, ${pages.created}/${sourcePages.length} editor pages, ${flows.created}/${sourceFlows.length} flow lists from ${from}`);
+    logger.info(`Clone ${to}: copied ${modules.created}/${sourceModules.length} app modules, ${pages.created}/${sourcePages.length} editor pages, ${flows.created}/${sourceFlows.length} flow lists of ${from}`);
     return moduleNames([...cloneModules, ...sourceModules.filter((row) => !modules.failed.includes(row))]);
 }
 
-function logIncompleteModules(to: AppConfigOwner, from: AppConfigOwner, failed: MdmsRow[]): void {
+function logIncompleteModules(to: CampaignNumber, from: CampaignNumber, failed: MdmsRow[]): void {
     if (!failed.length) return;
     const names = new Set(failed.map((row) => String(row.data?.module ?? row.data?.name ?? row.uniqueIdentifier)));
-    logger.error(`App config of ${to}: app modules left incomplete after copying from ${from}: ${[...names].join(", ")}`);
+    logger.error(`Clone ${to}: app modules left incomplete after copying ${from}: ${[...names].join(", ")}`);
 }
 
 function moduleNames(rows: MdmsRow[]): AppModuleName[] {

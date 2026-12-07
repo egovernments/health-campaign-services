@@ -35,12 +35,11 @@ import {
   copyAppConfigFromSource,
   copyCampaignMdmsRows,
   createMdmsRowWithRetry,
-  replaceProject,
+  replaceCampaignNumber,
   searchAllMdmsRows,
-  swapOwnerInId,
   waitUntilSearchable,
 } from '../utils/appConfigCloneUtils';
-import { CampaignNumber, CampaignTemplateId, MdmsSchemaCode, TenantId } from '../config/models/brandedTypes';
+import { CampaignNumber, MdmsSchemaCode, TenantId } from '../config/models/brandedTypes';
 import { RequestInfo } from '../config/models/requestInfoSchema';
 
 type SearchResponse = Awaited<ReturnType<typeof searchMDMSDataViaV2Api>>;
@@ -52,7 +51,6 @@ const create = jest.mocked(createMdmsData);
 const TENANT = 'dev' as TenantId;
 const SOURCE = 'CMP-2026-01-01-000001' as CampaignNumber;
 const CLONE = 'CMP-2026-01-02-000002' as CampaignNumber;
-const TEMPLATE = 'HOUSEHOLD' as CampaignTemplateId;
 const REQUEST_INFO = {} as RequestInfo;
 const S = 'S' as MdmsSchemaCode;
 const PAGES = 'HCM-ADMIN-CONSOLE.TransformedFormConfig' as MdmsSchemaCode;
@@ -131,44 +129,21 @@ describe('appConfigCloneUtils', () => {
     });
   });
 
-  describe('replaceProject', () => {
-    it('replaces the project of the record, its flows and their pages', () => {
+  describe('replaceCampaignNumber', () => {
+    it('replaces the number in the record, its flows and their pages', () => {
       const value = { project: SOURCE, flows: [{ project: SOURCE, pages: [{ project: SOURCE }] }] };
-      expect(replaceProject(value, SOURCE, CLONE)).toEqual({ project: CLONE, flows: [{ project: CLONE, pages: [{ project: CLONE }] }] });
-    });
-
-    it('leaves a value that equals the source but is not a project', () => {
-      const value = { project: TEMPLATE, flow: TEMPLATE, flows: [{ name: TEMPLATE, project: TEMPLATE }] };
-      expect(replaceProject(value, TEMPLATE, CLONE)).toEqual({ project: CLONE, flow: TEMPLATE, flows: [{ name: TEMPLATE, project: CLONE }] });
-    });
-
-    it('leaves a project that belongs to someone else', () => {
-      expect(replaceProject({ project: 'OTHER' }, SOURCE, CLONE)).toEqual({ project: 'OTHER' });
+      expect(replaceCampaignNumber(value, SOURCE, CLONE)).toEqual({ project: CLONE, flows: [{ project: CLONE, pages: [{ project: CLONE }] }] });
     });
 
     it('leaves every other value as it is', () => {
       const value = { label: `hcm-registration-${SOURCE}`, order: 12, isSelected: false, version: 3, empty: null, list: ['x'] };
-      expect(replaceProject(value, SOURCE, CLONE)).toEqual(value);
+      expect(replaceCampaignNumber(value, SOURCE, CLONE)).toEqual(value);
     });
 
     it('does not change the value it was given', () => {
       const value = { project: SOURCE };
-      replaceProject(value, SOURCE, CLONE);
+      replaceCampaignNumber(value, SOURCE, CLONE);
       expect(value.project).toBe(SOURCE);
-    });
-  });
-
-  describe('swapOwnerInId', () => {
-    it('swaps the part of the id that is the source', () => {
-      expect(swapOwnerInId(`F.P.${SOURCE}.REGISTRATION`, SOURCE, CLONE)).toBe(`F.P.${CLONE}.REGISTRATION`);
-    });
-
-    it('also swaps a flow part named exactly like the source', () => {
-      expect(swapOwnerInId(`HOUSEHOLD.beneficiaryDetails.${TEMPLATE}.REGISTRATION`, TEMPLATE, CLONE)).toBe(`${CLONE}.beneficiaryDetails.${CLONE}.REGISTRATION`);
-    });
-
-    it('leaves an id where the source is only part of a word', () => {
-      expect(swapOwnerInId('REGISTRATION.TPL-A-CAMPAIGN', 'TPL-A' as CampaignTemplateId, CLONE)).toBe('REGISTRATION.TPL-A-CAMPAIGN');
     });
   });
 
@@ -263,18 +238,10 @@ describe('appConfigCloneUtils', () => {
       expect(result).toEqual({ created: 2, failed: [newestFirst[1]] });
     });
 
-    it('treats a row the target already has as saved when a flow shares the template id', async () => {
-      const source = [row(`HOUSEHOLD.P.${TEMPLATE}.REGISTRATION`, { flow: 'HOUSEHOLD', page: 'P', module: 'REGISTRATION', project: TEMPLATE })];
-      const target = [row(`HOUSEHOLD.P.${CLONE}.REGISTRATION`, { flow: 'HOUSEHOLD', page: 'P', module: 'REGISTRATION', project: CLONE })];
-      create.mockRejectedValue(new Error('Duplicate record'));
-      await expect(copyCampaignMdmsRows(TENANT, S, source, target, TEMPLATE, CLONE, REQUEST_INFO)).resolves.toEqual({ created: 1, failed: [] });
-      expect(createdData()).toEqual([{ flow: 'HOUSEHOLD', page: 'P', module: 'REGISTRATION', project: CLONE }]);
-    });
-
     it('logs the refused row with both campaign numbers', async () => {
       refuse('p1');
       await copyCampaignMdmsRows(TENANT, S, newestFirst, [], SOURCE, CLONE, REQUEST_INFO);
-      expect(jest.mocked(logger.error)).toHaveBeenCalledWith(`App config of ${CLONE}: could not copy S p1.${SOURCE} from ${SOURCE}`, expect.any(Error));
+      expect(jest.mocked(logger.error)).toHaveBeenCalledWith(`Clone ${CLONE}: could not copy S p1.${SOURCE} of ${SOURCE}`, expect.any(Error));
     });
   });
 
@@ -303,7 +270,7 @@ describe('appConfigCloneUtils', () => {
     it('logs an error naming the clone when it gives up', async () => {
       serve({});
       await waitUntilSearchable(TENANT, S, CLONE, 1);
-      expect(jest.mocked(logger.error)).toHaveBeenCalledWith(`App config of ${CLONE}: S rows still not all searchable after 3 checks; its modules are copied anyway`);
+      expect(jest.mocked(logger.error)).toHaveBeenCalledWith(`Clone ${CLONE}: S rows still not all searchable after 3 checks; its modules are copied anyway`);
     });
 
     it('does not fail when a check fails', async () => {
@@ -357,7 +324,7 @@ describe('appConfigCloneUtils', () => {
       create.mockRejectedValue(new Error('refused'));
       await copyAppConfigFromSource(TENANT, SOURCE, CLONE, REQUEST_INFO);
       expect(jest.mocked(logger.error)).toHaveBeenCalledWith(
-        `App config of ${CLONE}: app modules left incomplete after copying from ${SOURCE}: REGISTRATION, COMPLAINTS`);
+        `Clone ${CLONE}: app modules left incomplete after copying ${SOURCE}: REGISTRATION, COMPLAINTS`);
     });
 
     it('copies the editor pages and flow lists before the modules', async () => {
@@ -415,20 +382,6 @@ describe('appConfigCloneUtils', () => {
       });
       await copyAppConfigFromSource(TENANT, SOURCE, CLONE, REQUEST_INFO);
       expect(create.mock.calls.filter((call) => call[1] === MODULES)).toHaveLength(2);
-    });
-
-    it('copies the app configuration of a template, changing only its project', async () => {
-      serveWithCreates({
-        [`${MODULES}|${TEMPLATE}`]: [row(`REGISTRATION.${TEMPLATE}`, { name: 'REGISTRATION', project: TEMPLATE, version: 2, flows: [{ name: 'HOUSEHOLD', project: TEMPLATE }] })],
-        [`${PAGES}|${TEMPLATE}`]: [row(`HOUSEHOLD.P.${TEMPLATE}.REGISTRATION`, { flow: 'HOUSEHOLD', page: 'P', module: 'REGISTRATION', project: TEMPLATE })],
-        [`${FLOWS}|${TEMPLATE}`]: [row(`${TEMPLATE}.REGISTRATION`, { name: 'REGISTRATION', project: TEMPLATE, flows: [{ name: 'HOUSEHOLD', order: 1, category: 'REG', project: TEMPLATE }] })],
-      });
-      await expect(copyAppConfigFromSource(TENANT, TEMPLATE, CLONE, REQUEST_INFO)).resolves.toEqual(['REGISTRATION']);
-      expect(createdData()).toEqual([
-        { flow: 'HOUSEHOLD', page: 'P', module: 'REGISTRATION', project: CLONE },
-        { name: 'REGISTRATION', project: CLONE, flows: [{ name: 'HOUSEHOLD', order: 1, category: 'REG', project: CLONE }] },
-        { name: 'REGISTRATION', project: CLONE, version: 2, flows: [{ name: 'HOUSEHOLD', project: CLONE }] },
-      ]);
     });
 
     it('writes nothing when a read fails', async () => {

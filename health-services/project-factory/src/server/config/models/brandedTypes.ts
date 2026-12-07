@@ -25,5 +25,3 @@ export type IndividualId = Brand<string, "IndividualId">;
 export type MdmsSchemaCode = Brand<string, "MdmsSchemaCode">;
 
 export type AppModuleName = Brand<string, "AppModuleName">;
-
-export type CampaignTemplateId = Brand<string, "CampaignTemplateId">;

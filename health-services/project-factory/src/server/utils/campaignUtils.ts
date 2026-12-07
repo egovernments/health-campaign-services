@@ -97,7 +97,7 @@ const _ = require("lodash");
 import { searchDataService } from "../service/dataManageService";
 import { createMdmsData, searchBoundaryRelationshipData, searchMDMSDataViaV2Api } from "../api/coreApis";
 import { copyAppConfigFromSource } from "./appConfigCloneUtils";
-import { AppModuleName, CampaignNumber, CampaignTemplateId, TenantId } from "../config/models/brandedTypes";
+import { AppModuleName, CampaignNumber, TenantId } from "../config/models/brandedTypes";
 import { createServiceDefinition, searchServiceDefinitions } from "../api/serviceRequestApis";
 import {
   fetchFacilityData,
@@ -1091,14 +1091,14 @@ async function enrichAndPersistCampaignForCreate(
   delete request.body.CampaignDetails.campaignDetails;
 }
 
-/** A clone takes its source campaign's app configuration as it stands and a campaign made from a template takes the template's, so the screens keep their order and groups; the campaign type's default fills in any module still missing. */
+/** A clone takes its source's app configuration as it stands, so its screens keep the source's order and groups, and the campaign type's template fills in any module it still lacks. */
 export async function processAppConfig(campaignDetails: any, RequestInfo: any): Promise<void> {
   try {
     if (!campaignDetails?.parentId) {
       const { tenantId, campaignNumber, projectType } = campaignDetails;
-      const source = appConfigSource(campaignDetails?.additionalDetails);
-      if (source && isText(tenantId) && isText(campaignNumber)) {
-        await createAppConfigFromSource(tenantId as TenantId, campaignNumber as CampaignNumber, source, projectType, RequestInfo);
+      const cloneFrom = campaignDetails?.additionalDetails?.cloneFrom;
+      if ([tenantId, campaignNumber, cloneFrom].every((value) => typeof value === "string" && value.length > 0)) {
+        await createAppConfigFromClone(tenantId as TenantId, campaignNumber as CampaignNumber, cloneFrom as CampaignNumber, projectType, RequestInfo);
         return;
       }
       await createAppConfig(tenantId, campaignNumber, projectType, RequestInfo);
@@ -1108,33 +1108,25 @@ export async function processAppConfig(campaignDetails: any, RequestInfo: any): 
   }
 }
 
-const isText = (value: unknown): value is string => typeof value === "string" && value.length > 0;
-
-function appConfigSource(additionalDetails?: { cloneFrom?: unknown; templateId?: unknown }): CampaignNumber | CampaignTemplateId | undefined {
-  if (isText(additionalDetails?.cloneFrom)) return additionalDetails?.cloneFrom as CampaignNumber;
-  if (isText(additionalDetails?.templateId)) return additionalDetails?.templateId as CampaignTemplateId;
-  return undefined;
-}
-
-async function createAppConfigFromSource(
+async function createAppConfigFromClone(
   tenantId: TenantId,
   campaignNumber: CampaignNumber,
-  source: CampaignNumber | CampaignTemplateId,
+  cloneFrom: CampaignNumber,
   campaignType: string,
   RequestInfo: RequestInfo
 ): Promise<void> {
   const [locales, localisation] = await Promise.all([getLocalesFromStateInfo(tenantId), Localisation.getInstance()]);
   let modules: AppModuleName[] = [];
   try {
-    modules = await copyAppConfigFromSource(tenantId, source, campaignNumber, RequestInfo);
+    modules = await copyAppConfigFromSource(tenantId, cloneFrom, campaignNumber, RequestInfo);
   } catch (error) {
-    logger.error(`App config of ${campaignNumber}: could not read the app configuration of ${source}; using the campaign type's`, error);
+    logger.error(`Clone ${campaignNumber}: could not read the app configuration of ${cloneFrom}; using the campaign type's`, error);
   }
   await createMissingTemplateModules(tenantId, campaignNumber, campaignType, modules, locales, localisation, RequestInfo);
   for (const name of modules) {
     const keys = new Set([name.toLowerCase(), name.toLowerCase().replace(/_/g, "")]);
     for (const key of keys) {
-      await upsertLocalisations(tenantId, `hcm-${key}-${source}`, `hcm-${key}-${campaignNumber}`, locales, localisation, RequestInfo);
+      await upsertLocalisations(tenantId, `hcm-${key}-${cloneFrom}`, `hcm-${key}-${campaignNumber}`, locales, localisation, RequestInfo);
     }
   }
 }
@@ -1152,7 +1144,7 @@ async function createMissingTemplateModules(
   const templateModules = await getTemplateModules(tenantId, campaignType, `${moduleName}.${formConfigTemplateName}`);
   const missing = templateModules.filter((module) => !present.includes(module?.name));
   if (!missing.length) return;
-  logger.info(`App config of ${campaignNumber}: adding ${missing.map((module) => module?.name).join(", ")} from the ${campaignType} default`);
+  logger.info(`Clone ${campaignNumber}: adding ${missing.map((module) => module?.name).join(", ")} from the ${campaignType} template`);
   await processAndInsertModules(tenantId, campaignType, campaignNumber, missing, locales, localisation, `${moduleName}.${formConfigName}`, RequestInfo);
 }
 async function processClonedChecklist(campaignDetails: any, RequestInfo: any) {
