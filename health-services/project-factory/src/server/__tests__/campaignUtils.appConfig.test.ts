@@ -35,6 +35,7 @@ type Stored = { schemaCode: string; uniqueIdentifier: string; data: Record<strin
 const search = jest.mocked(searchMDMSDataViaV2Api);
 const create = jest.mocked(createMdmsData);
 const SOURCE = 'CMP-2026-01-01-000001';
+const TEMPLATE_ID = 'KebbiAZM';
 const CLONE = 'CMP-2026-01-02-000002';
 const REQUEST_INFO = { userInfo: { uuid: 'user-1' } };
 const MODULES = 'HCM-ADMIN-CONSOLE.FormConfig';
@@ -63,11 +64,12 @@ function useFakeMdms(rows: Stored[]): void {
 }
 
 const stateInfo: Stored = { schemaCode: 'common-masters.StateInfo', uniqueIdentifier: 'dev', data: { languages: [{ value: 'en_IN' }] } };
-const sourceConfig = (name = 'REGISTRATION'): Stored[] => [
-  { schemaCode: MODULES, uniqueIdentifier: `${name}.${SOURCE}`, data: { name, project: SOURCE, isSelected: true, version: 2, flows: [] } },
-  { schemaCode: PAGES, uniqueIdentifier: `F.P.${SOURCE}.${name}`, data: { flow: 'F', page: 'P', module: name, project: SOURCE } },
-  { schemaCode: FLOWS, uniqueIdentifier: `${SOURCE}.${name}`, data: { name, project: SOURCE, flows: [{ name: 'F', order: 1, category: 'REG' }] } },
+const configOf = (owner: string, name = 'REGISTRATION', version = 2): Stored[] => [
+  { schemaCode: MODULES, uniqueIdentifier: `${name}.${owner}`, data: { name, project: owner, isSelected: true, version, flows: [] } },
+  { schemaCode: PAGES, uniqueIdentifier: `F.P.${owner}.${name}`, data: { flow: 'F', page: 'P', module: name, project: owner } },
+  { schemaCode: FLOWS, uniqueIdentifier: `${owner}.${name}`, data: { name, project: owner, flows: [{ name: 'F', order: 1, category: 'REG' }] } },
 ];
+const sourceConfig = (name = 'REGISTRATION'): Stored[] => configOf(SOURCE, name);
 const template = (name = 'REGISTRATION'): Stored => ({
   schemaCode: TEMPLATES, uniqueIdentifier: `${name}.Bednet`, data: { name, project: 'Bednet', version: 1, flows: [] },
 });
@@ -76,6 +78,7 @@ const campaign = (extra: Record<string, unknown> = {}): Record<string, unknown> 
   tenantId: 'dev', campaignNumber: CLONE, projectType: 'Bednet', ...extra,
 });
 const cloneOfSource = (): Record<string, unknown> => campaign({ additionalDetails: { cloneFrom: SOURCE } });
+const fromTemplateId = (templateId: unknown = TEMPLATE_ID): Record<string, unknown> => campaign({ additionalDetails: { templateId } });
 const createdModules = (): Record<string, unknown>[] =>
   create.mock.calls.filter((call) => call[1] === MODULES).map((call) => call[2] as Record<string, unknown>);
 const fromTemplate = (name: string): Record<string, unknown> => ({ name, project: CLONE, version: 1, flows: [], isSelected: true });
@@ -184,7 +187,7 @@ describe('processAppConfig', () => {
       });
       await processAppConfig(cloneOfSource(), REQUEST_INFO);
       expect(jest.mocked(logger.error)).toHaveBeenCalledWith(
-        `Clone ${CLONE}: could not read the app configuration of ${SOURCE}; using the campaign type's`, expect.any(Error));
+        `App config of ${CLONE}: could not read the app configuration of ${SOURCE}; using the campaign type's`, expect.any(Error));
     });
 
     it('writes nothing when the languages cannot be read', async () => {
@@ -206,6 +209,49 @@ describe('processAppConfig', () => {
       useFakeMdms([stateInfo, template(), ...sourceConfig()]);
       await processAppConfig(campaign({ additionalDetails: { cloneFrom: 42 } }), REQUEST_INFO);
       expect(createdModules()).toEqual([fromTemplate('REGISTRATION')]);
+    });
+  });
+  describe('a campaign made from a template', () => {
+    it('gets the template app configuration as it stands', async () => {
+      useFakeMdms([stateInfo, template(), ...configOf(TEMPLATE_ID, 'REGISTRATION', 3)]);
+      await processAppConfig(fromTemplateId(), REQUEST_INFO);
+      expect(createdModules()).toEqual([{ name: 'REGISTRATION', project: CLONE, isSelected: true, version: 3, flows: [] }]);
+    });
+
+    it('gets the template editor pages and flow list before the modules', async () => {
+      useFakeMdms([stateInfo, template(), ...configOf(TEMPLATE_ID)]);
+      await processAppConfig(fromTemplateId(), REQUEST_INFO);
+      expect(create.mock.calls.map((call) => call[1])).toEqual([PAGES, FLOWS, MODULES]);
+    });
+
+    it('gets the template screen text', async () => {
+      useFakeMdms([stateInfo, template(), ...configOf(TEMPLATE_ID)]);
+      await processAppConfig(fromTemplateId(), REQUEST_INFO);
+      expect(localisation.getLocalizationResponseMessages).toHaveBeenCalledWith(`hcm-registration-${TEMPLATE_ID}`, 'en_IN', 'dev');
+    });
+
+    it('also gets the default modules the template does not have', async () => {
+      useFakeMdms([stateInfo, template(), template('OUTSIDEHOUSEHOLD'), ...configOf(TEMPLATE_ID)]);
+      await processAppConfig(fromTemplateId(), REQUEST_INFO);
+      expect(createdModules()).toEqual([fromSource('REGISTRATION'), fromTemplate('OUTSIDEHOUSEHOLD')]);
+    });
+
+    it('gets the campaign type default when the template has no app configuration', async () => {
+      useFakeMdms([stateInfo, template()]);
+      await processAppConfig(fromTemplateId(), REQUEST_INFO);
+      expect(createdModules()).toEqual([fromTemplate('REGISTRATION')]);
+    });
+
+    it('is not copied when the template id is not text', async () => {
+      useFakeMdms([stateInfo, template(), ...configOf(TEMPLATE_ID)]);
+      await processAppConfig(fromTemplateId(7), REQUEST_INFO);
+      expect(createdModules()).toEqual([fromTemplate('REGISTRATION')]);
+    });
+
+    it('copies from the cloned campaign, not the template, when a clone also carries the template id', async () => {
+      useFakeMdms([stateInfo, template(), ...configOf(TEMPLATE_ID, 'REGISTRATION', 3), ...sourceConfig()]);
+      await processAppConfig(campaign({ additionalDetails: { cloneFrom: SOURCE, templateId: TEMPLATE_ID } }), REQUEST_INFO);
+      expect(createdModules()).toEqual([fromSource('REGISTRATION')]);
     });
   });
 });
