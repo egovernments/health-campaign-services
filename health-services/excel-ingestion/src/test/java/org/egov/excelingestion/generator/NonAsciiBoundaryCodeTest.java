@@ -72,7 +72,8 @@ class NonAsciiBoundaryCodeTest {
         ColumnDefMaker columnDefMaker = new ColumnDefMaker();
         SchemaColumnDefUtil schemaColumnDefUtil = new SchemaColumnDefUtil(columnDefMaker, exceptionHandler);
         generator = new BoundaryHierarchySheetGenerator(
-                boundaryService, boundaryUtil, mdmsService, campaignService, exceptionHandler, schemaColumnDefUtil);
+                boundaryService, boundaryUtil, mdmsService, campaignService, exceptionHandler, schemaColumnDefUtil,
+                mock(org.egov.excelingestion.service.PopulationService.class));
         // createHeaderRows uses only the style helper; config/protection are unused on that path.
         populator = new ExcelDataPopulator(mock(ExcelIngestionConfig.class), new ExcelStyleHelper(),
                 mock(CellProtectionManager.class));

@@ -5,6 +5,7 @@ import org.egov.excelingestion.exception.CustomExceptionHandler;
 import org.egov.excelingestion.service.BoundaryService;
 import org.egov.excelingestion.service.CampaignService;
 import org.egov.excelingestion.service.MDMSService;
+import org.egov.excelingestion.service.PopulationService;
 import org.egov.excelingestion.util.BoundaryUtil;
 import org.egov.excelingestion.web.models.*;
 import org.egov.common.contract.request.RequestInfo;
@@ -41,6 +42,9 @@ class BoundaryHierarchySheetGeneratorTest {
     
     @Mock
     private CustomExceptionHandler exceptionHandler;
+
+    @Mock
+    private PopulationService populationService;
     
     private BoundaryHierarchySheetGenerator generator;
     private AutoCloseable closeable;
@@ -51,7 +55,8 @@ class BoundaryHierarchySheetGeneratorTest {
         org.egov.excelingestion.util.ColumnDefMaker columnDefMaker = new org.egov.excelingestion.util.ColumnDefMaker();
         org.egov.excelingestion.util.SchemaColumnDefUtil schemaColumnDefUtil = new org.egov.excelingestion.util.SchemaColumnDefUtil(columnDefMaker, exceptionHandler);
         generator = new BoundaryHierarchySheetGenerator(
-            boundaryService, boundaryUtil, mdmsService, campaignService, exceptionHandler, schemaColumnDefUtil
+            boundaryService, boundaryUtil, mdmsService, campaignService, exceptionHandler, schemaColumnDefUtil,
+            populationService
         );
     }
     
@@ -394,6 +399,70 @@ class BoundaryHierarchySheetGeneratorTest {
         assertEquals("Boundary service error", exception.getCause().getMessage());
     }
 
+    // ==================== PDI COLUMNS TESTS ====================
+
+    @Test
+    void testGenerateSheetData_PdiColumnsInSchema_FilledFromPdi() {
+        SheetGenerationConfig config = createMockConfig();
+        GenerateResource generateResource = createGenerateResourceWithProjectType("HCM");
+        setupBoundaryServiceMocks();
+        setupMDMSServiceWithPdiColumns();
+        setupBoundaryUtilMocks();
+        setupCampaignServiceMocks();
+        Map<String, Object> population = new HashMap<>();
+        population.put("total", 1200);
+        population.put("under5", 210);
+        when(populationService.fetchPopulation(any(), any(), any(), any(), any()))
+            .thenReturn(Map.of("VILLAGE_A1-1", population));
+
+        SheetGenerationResult result = generator.generateSheetData(config, generateResource, new RequestInfo(),
+            createLocalizationMap());
+
+        Map<String, Object> row = result.getData().get(0);
+        assertEquals(1200, row.get("HCM_ADMIN_CONSOLE_PDI_TOTAL"));
+        assertEquals(210, row.get("HCM_ADMIN_CONSOLE_PDI_UNDER5"));
+        verify(populationService).fetchPopulation(any(), any(), eq(List.of("VILLAGE_A1-1")),
+            argThat(groups -> new HashSet<>(groups).equals(Set.of("total", "under5"))), any());
+
+        ColumnDef pdiTotal = result.getColumnDefs().stream()
+            .filter(col -> "HCM_ADMIN_CONSOLE_PDI_TOTAL".equals(col.getName())).findFirst().orElse(null);
+        assertNotNull(pdiTotal);
+        assertTrue(pdiTotal.isFreezeColumn(), "PDI column should be locked");
+    }
+
+    @Test
+    void testGenerateSheetData_PdiReturnsNothing_ColumnsLeftEmpty() {
+        SheetGenerationConfig config = createMockConfig();
+        GenerateResource generateResource = createGenerateResourceWithProjectType("HCM");
+        setupBoundaryServiceMocks();
+        setupMDMSServiceWithPdiColumns();
+        setupBoundaryUtilMocks();
+        setupCampaignServiceMocks();
+        when(populationService.fetchPopulation(any(), any(), any(), any(), any())).thenReturn(new HashMap<>());
+
+        SheetGenerationResult result = generator.generateSheetData(config, generateResource, new RequestInfo(),
+            createLocalizationMap());
+
+        Map<String, Object> row = result.getData().get(0);
+        assertNull(row.get("HCM_ADMIN_CONSOLE_PDI_TOTAL"));
+        assertNull(row.get("HCM_ADMIN_CONSOLE_PDI_UNDER5"));
+        assertEquals("VILLAGE_A1-1", row.get("HCM_ADMIN_CONSOLE_BOUNDARY_CODE"));
+    }
+
+    @Test
+    void testGenerateSheetData_NoPdiColumnsInSchema_PdiNotCalled() {
+        SheetGenerationConfig config = createMockConfig();
+        GenerateResource generateResource = createGenerateResourceWithProjectType("HCM");
+        setupBoundaryServiceMocks();
+        setupMDMSServiceMocks();
+        setupBoundaryUtilMocks();
+        setupCampaignServiceMocks();
+
+        generator.generateSheetData(config, generateResource, new RequestInfo(), createLocalizationMap());
+
+        verifyNoInteractions(populationService);
+    }
+
     // ==================== HELPER METHODS ====================
     
     private SheetGenerationConfig createMockConfig() {
@@ -541,6 +610,29 @@ class BoundaryHierarchySheetGeneratorTest {
             .thenReturn(campaignBoundaries);
     }
     
+    private void setupMDMSServiceWithPdiColumns() {
+        List<Map<String, Object>> mdmsList = createMockMDMSResponse();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> properties = (Map<String, Object>) ((Map<String, Object>) mdmsList.get(0).get("data")).get("properties");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> numberProperties = new ArrayList<>((List<Map<String, Object>>) properties.get("numberProperties"));
+        numberProperties.add(pdiProperty("HCM_ADMIN_CONSOLE_PDI_TOTAL", 5));
+        numberProperties.add(pdiProperty("HCM_ADMIN_CONSOLE_PDI_UNDER5", 6));
+        properties.put("numberProperties", numberProperties);
+        when(mdmsService.searchMDMS(any(), any(), eq(ProcessingConstants.MDMS_SCHEMA_CODE), any(), anyInt(), anyInt()))
+            .thenReturn(mdmsList);
+    }
+
+    private Map<String, Object> pdiProperty(String name, int orderNumber) {
+        Map<String, Object> property = new HashMap<>();
+        property.put("name", name);
+        property.put("type", "number");
+        property.put("isRequired", false);
+        property.put("freezeColumn", true);
+        property.put("orderNumber", orderNumber);
+        return property;
+    }
+
     private void setupMDMSServiceWithMultiSelect() {
         List<Map<String, Object>> mdmsList = createMockMDMSResponseWithMultiSelect();
         when(mdmsService.searchMDMS(any(), any(), eq(ProcessingConstants.MDMS_SCHEMA_CODE), any(), anyInt(), anyInt()))
