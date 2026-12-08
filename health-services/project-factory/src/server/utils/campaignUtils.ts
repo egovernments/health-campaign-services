@@ -96,6 +96,8 @@ import { changeCreateDataForMicroplan, lockSheet } from "./microplanUtils";
 const _ = require("lodash");
 import { searchDataService } from "../service/dataManageService";
 import { createMdmsData, searchBoundaryRelationshipData, searchMDMSDataViaV2Api } from "../api/coreApis";
+import { copyAppConfigFromSource } from "./appConfigCloneUtils";
+import { AppModuleName, CampaignNumber, TenantId } from "../config/models/brandedTypes";
 import { createServiceDefinition, searchServiceDefinitions } from "../api/serviceRequestApis";
 import {
   fetchFacilityData,
@@ -1089,16 +1091,61 @@ async function enrichAndPersistCampaignForCreate(
   delete request.body.CampaignDetails.campaignDetails;
 }
 
-async function processAppConfig(campaignDetails: any, RequestInfo: any) {
+/** A clone takes its source's app configuration as it stands, so its screens keep the source's order and groups, and the campaign type's template fills in any module it still lacks. */
+export async function processAppConfig(campaignDetails: any, RequestInfo: any): Promise<void> {
   try {
     if (!campaignDetails?.parentId) {
-      // A clone gets the app configuration of its campaign type, as a new campaign does: the source's FormConfig is not
-      // copied, since the console's editor works on its own copy of the pages, which a copied FormConfig would not match
-      await createAppConfig(campaignDetails?.tenantId, campaignDetails?.campaignNumber, campaignDetails?.projectType, RequestInfo);
+      const { tenantId, campaignNumber, projectType } = campaignDetails;
+      const cloneFrom = campaignDetails?.additionalDetails?.cloneFrom;
+      if ([tenantId, campaignNumber, cloneFrom].every((value) => typeof value === "string" && value.length > 0)) {
+        await createAppConfigFromClone(tenantId as TenantId, campaignNumber as CampaignNumber, cloneFrom as CampaignNumber, projectType, RequestInfo);
+        return;
+      }
+      await createAppConfig(tenantId, campaignNumber, projectType, RequestInfo);
     }
   } catch (error) {
     logger.error("Error while processing app config", error);
   }
+}
+
+async function createAppConfigFromClone(
+  tenantId: TenantId,
+  campaignNumber: CampaignNumber,
+  cloneFrom: CampaignNumber,
+  campaignType: string,
+  RequestInfo: RequestInfo
+): Promise<void> {
+  const [locales, localisation] = await Promise.all([getLocalesFromStateInfo(tenantId), Localisation.getInstance()]);
+  let modules: AppModuleName[] = [];
+  try {
+    modules = await copyAppConfigFromSource(tenantId, cloneFrom, campaignNumber, RequestInfo);
+  } catch (error) {
+    logger.error(`Clone ${campaignNumber}: could not read the app configuration of ${cloneFrom}; using the campaign type's`, error);
+  }
+  await createMissingTemplateModules(tenantId, campaignNumber, campaignType, modules, locales, localisation, RequestInfo);
+  for (const name of modules) {
+    const keys = new Set([name.toLowerCase(), name.toLowerCase().replace(/_/g, "")]);
+    for (const key of keys) {
+      await upsertLocalisations(tenantId, `hcm-${key}-${cloneFrom}`, `hcm-${key}-${campaignNumber}`, locales, localisation, RequestInfo);
+    }
+  }
+}
+
+async function createMissingTemplateModules(
+  tenantId: TenantId,
+  campaignNumber: CampaignNumber,
+  campaignType: string,
+  present: AppModuleName[],
+  locales: string[],
+  localisation: Localisation,
+  RequestInfo: RequestInfo
+): Promise<void> {
+  const { moduleName, formConfigTemplateName, formConfigName } = config.values;
+  const templateModules = await getTemplateModules(tenantId, campaignType, `${moduleName}.${formConfigTemplateName}`);
+  const missing = templateModules.filter((module) => !present.includes(module?.name));
+  if (!missing.length) return;
+  logger.info(`Clone ${campaignNumber}: adding ${missing.map((module) => module?.name).join(", ")} from the ${campaignType} template`);
+  await processAndInsertModules(tenantId, campaignType, campaignNumber, missing, locales, localisation, `${moduleName}.${formConfigName}`, RequestInfo);
 }
 async function processClonedChecklist(campaignDetails: any, RequestInfo: any) {
   try {

@@ -21,3 +21,7 @@ export type CampaignNumber = Brand<string, "CampaignNumber">;
 export type AttendanceRegisterId = Brand<string, "AttendanceRegisterId">;
 
 export type IndividualId = Brand<string, "IndividualId">;
+
+export type MdmsSchemaCode = Brand<string, "MdmsSchemaCode">;
+
+export type AppModuleName = Brand<string, "AppModuleName">;
