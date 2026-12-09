@@ -15,7 +15,7 @@ import com.tarento.analytics.dto.AggregateRequestDto;
 import com.tarento.analytics.dto.Data;
 import com.tarento.analytics.dto.Plot;
 import com.tarento.analytics.enums.ChartType;
-import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.collections.CollectionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,7 +35,6 @@ public interface IResponseHandler {
 	public static  final String IS_CAPPED_TILL_TODAY ="isCappedTillToday";
 	public static final String DRILL_CHART = "drillChart";
 	public static final String SHOW_LABEL = "showLabel";
-	public static final String STACK_BARS = "stackBars";
 	public static final String VALUE_TYPE = "valueType";
 	public static final String FILTER_KEYS = "filterKeys";
 	public final static String HIDE_INSIGHTS = "hideInsights";
@@ -44,11 +43,8 @@ public interface IResponseHandler {
 	public final static String SHOW_FOOTER = "showFooter";
 
 	public final static String IS_CAPPED_BY_CAMPAIGN_PERIOD = "isCappedByCampaignPeriod";
-
-	public final static String ACTUAL_VS_PLANNED_CAPPED_TARGET = "cappedTarget";
 	// Table Chart Keys
 	public static final String SERIAL_NUMBER = "S.N.";
-	public static final String INCLUDE_CONSTANT_COLUMNS = "includeConstantColumns";
 	public static final String TABLE_TEXT = "text" ;
 	public static final String TABLE_KEY = "Key";
 
@@ -78,13 +74,10 @@ public interface IResponseHandler {
 	public final String PLOT_LABEL = "plotLabel";
 	public final String COMPUTED_FIELDS = "computedFields";
 	public final String EXCLUDED_COLUMNS = "excludedColumns";
-	public final String EXCLUDED_BUCKET_KEYS = "excludedBucketKeys";
 	public final String LIMIT = "limit";
 	public final String ORDER = "order";
 	public final String ACTION = "action";
 	public final String COMPUTE_MULTIPLE_PATHS = "computeMultiPaths";
-
-	public final String SORT = "sort";
 	public final String TYPE_MAPPING = "pathDataTypeMapping";
 
 	public static String BUCKETS = "buckets";
@@ -101,10 +94,9 @@ public interface IResponseHandler {
     public final String START_DATE = "startDate";
 	public final String END_DATE = "endDate";
 	public final String PREDICTION_PATH = "predictionPath";
-	public final String DISTRIBUTION_PATH = "distributionPath";
-	public final String SHOW_PERCENTAGE_VALUE = "showPercentageValue";
+
 	public static final String XTABLE_COLUMN = "XtableColumnOrder";
-	public final String APPEND_DISTRIBUTION_PLOT = "appendDistributionPlot";
+
 	public static final String IS_ROUND_OFF = "isRoundOff";
 
 	public static Double BOUNDARY_VALUE = 50.0;
@@ -139,9 +131,6 @@ public interface IResponseHandler {
 		ChartType chartType = ChartType.fromValue(chartNode.get(CHART_TYPE).asText());
 		aggregateDto.setChartType(chartType);
 		aggregateDto.setData(dataList);
-		if (chartNode.has(STACK_BARS)) {
-			aggregateDto.setStackBars(chartNode.get(STACK_BARS).asBoolean());
-		}
 		if (chartNode.has(SHOW_LABEL)) {
 			aggregateDto.setShowLabel(chartNode.get(SHOW_LABEL).asBoolean());
 		}

@@ -19,16 +19,11 @@ public class ResponseHandlerFactory {
     private TableChartResponseHandler tableChartResponseHandler;
     @Autowired
     private AdvanceTableChartResponseHandler advanceTableChartResponseHandler;
-    @Autowired
-    private NestedAdvanceTableChartResponseHandler nestedAdvanceTableChartResponseHandler;
-    @Autowired
-    private RawResponseHandler rawResponseHandler;
+
 
     public IResponseHandler getInstance(ChartType chartType) {
 
-        if (chartType == ChartType.RAW_RESPONSE) {
-            return rawResponseHandler;
-        } else if (chartType == chartType.METRIC) {
+        if (chartType == chartType.METRIC) {
             return metricChartResponseHandler;
 
         } else if (chartType == chartType.LINE) {
@@ -45,8 +40,6 @@ public class ResponseHandlerFactory {
 
         }   else if (chartType == chartType.XTABLE) {
             return advanceTableChartResponseHandler;
-        }   else if (chartType == chartType.XTABLE_NESTED) {
-            return nestedAdvanceTableChartResponseHandler;
         }
 
         return null;

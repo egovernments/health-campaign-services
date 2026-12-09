@@ -14,7 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import jakarta.annotation.PostConstruct;
+import javax.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -72,17 +72,9 @@ public class MdmsApiMappings {
      */
 
     private Map<String, String> getMappings() {
-        Map<String, String> ulbCityNamesMappings = new HashMap<String, String>();
         ObjectNode objectNode = configurationLoader.get(MDMS_CITY_NAME_CONFIG_FILE_NAME);
-        if (objectNode == null) {
-            logger.warn("{} not found in config — ulbCityNamesMappings will be empty", MDMS_CITY_NAME_CONFIG_FILE_NAME);
-            return ulbCityNamesMappings;
-        }
         ArrayNode objectArrayNode = (ArrayNode) objectNode.get("ulbCityNamesMappings");
-        if (objectArrayNode == null) {
-            logger.warn("'ulbCityNamesMappings' key missing in {} — returning empty map", MDMS_CITY_NAME_CONFIG_FILE_NAME);
-            return ulbCityNamesMappings;
-        }
+        Map<String, String> ulbCityNamesMappings = new HashMap<String, String>();
         for (JsonNode node : objectArrayNode) {
             ulbCityNamesMappings.put(node.get("tenantCode").asText(), node.get("tenantValue").asText());
         }
@@ -107,12 +99,6 @@ public class MdmsApiMappings {
                 JsonNode tenantId = tenant.findValue(Constants.MDMSKeys.CODE);
                 JsonNode ddrCode = tenant.findValue(Constants.MDMSKeys.DISTRICT_CODE);
                 JsonNode ddrName = tenant.findValue(Constants.MDMSKeys.DDR_NAME);
-
-                if (ddrCode == null || ddrName == null) {
-                    logger.warn("Skipping tenant {} - missing districtCode/ddrName in MDMS entry",
-                            tenantId != null ? tenantId.asText() : "<no code>");
-                    continue;
-                }
 
                 //JsonNode name = tenant.findValue(NAME);
                 //if(!codeValues.containsKey(tenantId.asText())) codeValues.put(tenantId.asText(), name.asText());
@@ -147,7 +133,6 @@ public class MdmsApiMappings {
 
             }
         } catch (Exception e){
-            logger.error("Failed to fetch DDR's from mdms", e);
             throw new CustomException("MDMS_ERROR","Failed to fetch DDR's from mdms");
         }
         ddrValueMap.entrySet().removeIf(map -> map.getValue().size()==0);

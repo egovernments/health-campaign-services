@@ -2,6 +2,7 @@ package com.tarento.analytics.service.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.tomcat.util.codec.binary.Base64;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,11 +14,11 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Base64;
 
-import static jakarta.servlet.http.HttpServletRequest.BASIC_AUTH;
+import static javax.servlet.http.HttpServletRequest.BASIC_AUTH;
 import static org.apache.commons.codec.CharEncoding.US_ASCII;
 import static org.springframework.http.HttpHeaders.AUTHORIZATION;
 
@@ -48,12 +49,9 @@ public class RestService {
      * @throws IOException
      */
 
-    public JsonNode search(String index, String searchQuery, String aggregationFilterPath) {
+    public JsonNode search(String index, String searchQuery) {
         //System.out.println("INSIDE REST");
         String url =( indexServiceHost) + index + indexServiceHostSearch;
-        if (aggregationFilterPath != null) {
-            url = url + "?filter_path=" + aggregationFilterPath;
-        }
         HttpHeaders headers = getHttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         //LOGGER.info("Index Name : " + index);
@@ -136,7 +134,7 @@ public class RestService {
 
     private HttpHeaders getHttpHeaders() {
         HttpHeaders headers = new HttpHeaders();
-        headers.add("Authorization", getESEncodedCredentials());
+        headers.add(AUTHORIZATION, getBase64Value(userName, password));
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
         headers.setContentType(MediaType.APPLICATION_JSON);
 
@@ -146,23 +144,17 @@ public class RestService {
         return headers;
     }
 
-    public String getESEncodedCredentials() {
-        String credentials = userName + ":" + password;
-        byte[] credentialsBytes = credentials.getBytes();
-        byte[] base64CredentialsBytes = Base64.getEncoder().encode(credentialsBytes);
-        return "Basic " + new String(base64CredentialsBytes);
+    /**
+     * Helper Method to create the Base64Value for headers
+     *
+     * @param userName
+     * @param password
+     * @return
+     */
+    private String getBase64Value(String userName, String password) {
+        String authString = String.format("%s:%s", userName, password);
+        byte[] encodedAuthString = Base64.encodeBase64(authString.getBytes(Charset.forName(US_ASCII)));
+        return String.format(BASIC_AUTH, new String(encodedAuthString));
     }
-//    /**
-//     * Helper Method to create the Base64Value for headers
-//     *
-//     * @param userName
-//     * @param password
-//     * @return
-//     */
-//    private String getBase64Value(String userName, String password) {
-//        String authString = String.format("%s:%s", userName, password);
-//        byte[] encodedAuthString = Base64.encodeBase64(authString.getBytes(Charset.forName(US_ASCII)));
-//        return String.format(BASIC_AUTH, new String(encodedAuthString));
-//    }
 
 }

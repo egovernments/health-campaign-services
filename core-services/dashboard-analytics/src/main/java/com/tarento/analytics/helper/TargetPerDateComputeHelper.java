@@ -43,7 +43,8 @@ public class TargetPerDateComputeHelper implements ComputeHelper {
 					eDate = eDate + ROUND_OFF; 
 				}
 				logger.info("End Date after Round Off: " + String.valueOf(eDate));
-		        Long dateDifference = TimeUnit.DAYS.convert((eDate - sDate), TimeUnit.MILLISECONDS) + 1L;
+		        Long dateDifference = TimeUnit.DAYS.convert((eDate - sDate), TimeUnit.MILLISECONDS);
+		        if(dateDifference == 0l) dateDifference = dateDifference + 1l ;
 
 				for(Data eachData : data) { 
 						Double value = (Double) eachData.getHeaderValue();
@@ -73,7 +74,8 @@ public class TargetPerDateComputeHelper implements ComputeHelper {
 					eDate = eDate + ROUND_OFF;
 				}
 				logger.info("End Date after Round Off: " + String.valueOf(eDate));
-				Long dateDifference = TimeUnit.DAYS.convert((eDate - sDate), TimeUnit.MILLISECONDS) + 1L;
+				Long dateDifference = TimeUnit.DAYS.convert((eDate - sDate), TimeUnit.MILLISECONDS);
+				if(dateDifference == 0l) dateDifference = dateDifference + 1l ;
 
 				for(Data eachData : data) {
 					Double value = (Double) eachData.getHeaderValue();
@@ -115,7 +117,8 @@ public class TargetPerDateComputeHelper implements ComputeHelper {
 					eDate = eDate + ROUND_OFF;
 				}
 				logger.info("End Date after Round Off: " + String.valueOf(eDate));
-				Long dateDifference = TimeUnit.DAYS.convert((eDate - sDate), TimeUnit.MILLISECONDS) + 1L;
+				Long dateDifference = TimeUnit.DAYS.convert((eDate - sDate), TimeUnit.MILLISECONDS);
+				if(dateDifference == 0l) dateDifference = dateDifference + 1l ;
 
 				value = (value / NUMBER_OF_DAYS) * dateDifference;
 				logger.info("Value is : " + value + " :: Date Difference is : " + dateDifference);
@@ -146,7 +149,8 @@ public class TargetPerDateComputeHelper implements ComputeHelper {
 					eDate = eDate + ROUND_OFF;
 				}
 				logger.info("End Date after Round Off: " + String.valueOf(eDate));
-				Long dateDifference = TimeUnit.DAYS.convert((eDate - sDate), TimeUnit.MILLISECONDS) + 1L;
+				Long dateDifference = TimeUnit.DAYS.convert((eDate - sDate), TimeUnit.MILLISECONDS);
+				if(dateDifference == 0l) dateDifference = dateDifference + 1l ;
 
 				value = (value / NUMBER_OF_DAYS) * dateDifference;
 
