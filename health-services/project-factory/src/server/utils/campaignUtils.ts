@@ -1122,7 +1122,11 @@ async function createAppConfigFromClone(
   } catch (error) {
     logger.error(`Clone ${campaignNumber}: could not read the app configuration of ${cloneFrom}; using the campaign type's`, error);
   }
-  await createMissingTemplateModules(tenantId, campaignNumber, campaignType, modules, locales, localisation, RequestInfo);
+  try {
+    await createMissingTemplateModules(tenantId, campaignNumber, campaignType, modules, locales, localisation, RequestInfo);
+  } catch (error) {
+    logger.error(`Clone ${campaignNumber}: could not add the ${campaignType} template modules; copying the source's screen text anyway`, error);
+  }
   for (const name of modules) {
     const keys = new Set([name.toLowerCase(), name.toLowerCase().replace(/_/g, "")]);
     for (const key of keys) {

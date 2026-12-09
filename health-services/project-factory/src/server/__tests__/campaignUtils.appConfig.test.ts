@@ -202,6 +202,53 @@ describe('processAppConfig', () => {
       expect(jest.mocked(logger.error)).toHaveBeenCalledWith('Error while processing app config', expect.any(Error));
     });
 
+    it('gets the source screen text when the template cannot be read', async () => {
+      useFakeMdms([stateInfo, template(), template('OUTSIDEHOUSEHOLD'), ...sourceConfig()]);
+      const fake = search.getMockImplementation();
+      search.mockImplementation(async (criteria) => {
+        if ((criteria as unknown as Criteria).MdmsCriteria.schemaCode === TEMPLATES) throw new Error('MDMS down');
+        return fake ? fake(criteria) : ({ mdms: [] } as unknown as SearchResponse);
+      });
+      await processAppConfig(cloneOfSource(), REQUEST_INFO);
+      expect(localisation.createLocalisation.mock.calls[0][0]).toEqual([{ code: 'K', message: 'M', module: `hcm-registration-${CLONE}`, locale: 'en_IN' }]);
+    });
+
+    it('keeps the copied modules when the template cannot be read', async () => {
+      useFakeMdms([stateInfo, template(), template('OUTSIDEHOUSEHOLD'), ...sourceConfig()]);
+      const fake = search.getMockImplementation();
+      search.mockImplementation(async (criteria) => {
+        if ((criteria as unknown as Criteria).MdmsCriteria.schemaCode === TEMPLATES) throw new Error('MDMS down');
+        return fake ? fake(criteria) : ({ mdms: [] } as unknown as SearchResponse);
+      });
+      await processAppConfig(cloneOfSource(), REQUEST_INFO);
+      expect(createdModules()).toEqual([fromSource('REGISTRATION')]);
+    });
+
+    it('gets the source screen text when a template module cannot be created', async () => {
+      useFakeMdms([stateInfo, template(), template('OUTSIDEHOUSEHOLD'), ...sourceConfig()]);
+      const fake = create.getMockImplementation();
+      create.mockImplementation(async (tenantId, schemaCode, data, requestInfo) => {
+        if (schemaCode === MODULES && (data as { name: string }).name === 'OUTSIDEHOUSEHOLD') throw new Error('refused');
+        return fake?.(tenantId, schemaCode, data, requestInfo);
+      });
+      await processAppConfig(cloneOfSource(), REQUEST_INFO);
+      expect(localisation.getLocalizationResponseMessages).toHaveBeenCalledWith(`hcm-registration-${SOURCE}`, 'en_IN', 'dev');
+      expect(localisation.createLocalisation.mock.calls.map((call) => call[0])).toContainEqual(
+        [{ code: 'K', message: 'M', module: `hcm-registration-${CLONE}`, locale: 'en_IN' }]);
+    });
+
+    it('logs why the template modules were not added', async () => {
+      useFakeMdms([stateInfo, template(), template('OUTSIDEHOUSEHOLD'), ...sourceConfig()]);
+      const fake = search.getMockImplementation();
+      search.mockImplementation(async (criteria) => {
+        if ((criteria as unknown as Criteria).MdmsCriteria.schemaCode === TEMPLATES) throw new Error('MDMS down');
+        return fake ? fake(criteria) : ({ mdms: [] } as unknown as SearchResponse);
+      });
+      await processAppConfig(cloneOfSource(), REQUEST_INFO);
+      expect(jest.mocked(logger.error)).toHaveBeenCalledWith(
+        `Clone ${CLONE}: could not add the Bednet template modules; copying the source's screen text anyway`, expect.any(Error));
+    });
+
     it('is not copied when the source number is not text', async () => {
       useFakeMdms([stateInfo, template(), ...sourceConfig()]);
       await processAppConfig(campaign({ additionalDetails: { cloneFrom: 42 } }), REQUEST_INFO);
