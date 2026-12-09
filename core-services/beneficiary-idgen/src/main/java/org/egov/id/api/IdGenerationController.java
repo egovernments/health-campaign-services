@@ -11,9 +11,12 @@ import org.egov.id.producer.IdGenProducer;
 import org.egov.id.service.IdDispatchService;
 import org.egov.id.service.IdGenerationService;
 import org.egov.id.utils.TenantAccessUtil;
+import org.egov.tracer.model.CustomException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.CollectionUtils;
+import org.springframework.util.ObjectUtils;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -103,6 +106,10 @@ public class IdGenerationController {
 			TenantAccessUtil.validateTenantAccess(request.getRequestInfo(), idRecord.getTenantId());
 		}
 		request.getRequestInfo().setApiId(servletRequest.getRequestURI());
+		if (CollectionUtils.isEmpty(request.getIdRecords())
+				|| ObjectUtils.isEmpty(request.getIdRecords().get(0).getTenantId())) {
+			throw new CustomException("VALIDATION_EXCEPTION", "IdRecords with tenantId are mandatory");
+		}
 		producer.push(propertiesManager.getBulkIdUpdateTopic(), request);
 
 		return ResponseEntity.status(HttpStatus.ACCEPTED).body(ResponseInfoFactory
