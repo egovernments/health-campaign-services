@@ -467,11 +467,22 @@ def address_join_sql(where: str, on_id_expr: str, on_tenant_expr: str, alias: st
 
 def json_string_sql(text_expr: str) -> str:
     """JSON string token for a String expression: quotes and escapes `\\`, `"`
-    and the control characters json.dumps escapes by short name."""
+    and the control characters json.dumps escapes by short name, then any other
+    control character below 0x20 (e.g. the GS1 separator 0x1D in scanned net
+    codes) as `\\u00xx`, as json.dumps does. Without that the token is invalid
+    JSON and JSONExtractString returns ''. Strings without such a character
+    come out unchanged."""
     escaped = text_expr
     for raw, escape in (("\\", "\\\\"), ('"', '\\"'), ("\n", "\\n"), ("\r", "\\r"),
                         ("\t", "\\t"), ("\b", "\\b"), ("\f", "\\f")):
         escaped = f"replaceAll({escaped}, {sql_string_literal(raw)}, {sql_string_literal(escape)})"
+    control_chars = sql_string_literal(r"[\x00-\x1f]")
+    unicode_prefix = sql_string_literal(r"\u00")
+    escaped = (
+        f"arrayElement(arrayMap(s -> if(match(s, {control_chars}), "
+        f"arrayStringConcat(arrayMap(c -> if(c < ' ', concat({unicode_prefix}, lower(hex(c))), c), "
+        f"splitByString('', s))), s), [{escaped}]), 1)"
+    )
     return f"concat('\"', {escaped}, '\"')"
 
 
