@@ -1,10 +1,17 @@
 name: Publish Library
-run-name: Publish ${{ github.event.inputs.library }}
+run-name: Publish ${{ inputs.library }} (${{ inputs.build_branch }})
 
-# Libraries are jars published to Nexus, not container images. Their
-# Dockerfiles run `mvn deploy` in a build stage and end with `FROM scratch`;
-# BuildKit skips that unused stage, so the Build Pipeline pushes an empty image
-# and never reaches Nexus. This workflow runs Maven directly instead.
+# Libraries are jars published to Nexus, not container images. The checks and
+# the Maven deploy run in the central engine in DIGIT-DevOps
+# (reusable-library-publish.yaml), shared with other repos:
+#   - run this workflow from master ("Use workflow from"); pick the code to
+#     publish with "Build from branch";
+#   - version is X.Y.Z[-name][-SNAPSHOT], no SNAPSHOT in the middle;
+#   - branches in repo var LIBRARY_PUBLISH_BRANCHES (default: master) may
+#     publish any version; other branches only X.Y.Z-<name>-SNAPSHOT;
+#   - no jump past the next patch/minor/major of the highest published version;
+#   - a version already in Nexus is never published again: bump the pom.
+# Docs: https://github.com/egovernments/DIGIT-DevOps/blob/master/.github/workflows/README-reusable-library-publish.md
 
 permissions:
   contents: read
@@ -19,57 +26,26 @@ on:
         options:
           - health-services-common
           - health-services-models
+      build_branch:
+        description: 'Build from branch: the branch whose code is published'
+        required: true
+        type: string
+        default: master
       dry_run:
-        description: 'Build and test only (mvn verify); do not deploy to Nexus'
+        description: 'Run the checks and mvn verify only; do not deploy to Nexus'
         required: false
         type: boolean
         default: false
 
-# One publish per library and ref at a time; Nexus releases reject redeploys.
-concurrency:
-  group: publish-library-${{ github.event.inputs.library }}-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   publish:
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: maven
-
-      - name: Show version to publish
-        env:
-          LIB: ${{ github.event.inputs.library }}
-          LIB_DIR: health-services/libraries/${{ github.event.inputs.library }}
-        # Not -q inside $(...): that captured Maven's own error output and hid it.
-        run: |
-          mvn -v
-          mvn -B -f "$LIB_DIR/pom.xml" -s "$LIB_DIR/settings.xml" help:evaluate \
-            -Dexpression=project.version -Doutput="$RUNNER_TEMP/version.txt"
-          VERSION=$(cat "$RUNNER_TEMP/version.txt")
-          echo "Publishing $LIB $VERSION"
-          echo "| Library | Version |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          echo "| $LIB | $VERSION |" >> "$GITHUB_STEP_SUMMARY"
-
-      # settings.xml maps server repo.digit.org to ${nexus.user}/${nexus.password};
-      # the pom's distributionManagement picks releases or snapshots by version.
-      - name: Test and deploy to Nexus (verify only on dry run)
-        env:
-          LIB_DIR: health-services/libraries/${{ github.event.inputs.library }}
-          NEXUS_USER: ${{ secrets.NEXUS_USERNAME }}
-          NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
-          DRY_RUN: ${{ github.event.inputs.dry_run }}
-        run: |
-          GOALS="test verify deploy"
-          [ "$DRY_RUN" = "true" ] && GOALS="test verify"
-          mvn -B -f "$LIB_DIR/pom.xml" -s "$LIB_DIR/settings.xml" \
-            $GOALS \
-            -Dnexus.user="$NEXUS_USER" -Dnexus.password="$NEXUS_PASSWORD"
+    uses: egovernments/DIGIT-DevOps/.github/workflows/reusable-library-publish.yaml@reusable-build-v1
+    with:
+      library_path: health-services/libraries/${{ inputs.library }}
+      build_branch: ${{ inputs.build_branch }}
+      publish_branches: ${{ vars.LIBRARY_PUBLISH_BRANCHES }}
+      dry_run: ${{ inputs.dry_run }}
+      runs_on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    secrets:
+      NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
+      NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
