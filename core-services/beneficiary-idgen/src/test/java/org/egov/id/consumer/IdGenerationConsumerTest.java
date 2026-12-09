@@ -23,6 +23,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -69,7 +70,7 @@ class IdGenerationConsumerTest {
         assertEquals(1, updated.size());
         assertEquals("mz", updated.get(0).getTenantId());
         // one push for the id pool update and one for the transaction log
-        verify(idGenProducer, times(2)).push(any(), any());
+        verify(idGenProducer, times(2)).push(eq("mz"), any(), any());
     }
 
     @Test
