@@ -1,5 +1,9 @@
 All notable changes to this module will be documented in this file.
 
+## 1.0.38 - 2026-12-02
+
+- Pinned Tomcat (`tomcat-embed-core`, `-el`, `-websocket`) to 10.1.62; `tracer` brought 10.1.18, which has critical Trivy CVEs. No code change.
+
 ## 1.0.37 - 2026-10-28
 
 - Added NEW_SETTLEMENT in userAction Enum for user location capture . 

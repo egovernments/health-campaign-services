@@ -1,5 +1,5 @@
 # Use Node.js base image with version 20
-FROM node:20@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5 AS build
+FROM node:22-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6 AS build
 
 # Set working directory
 WORKDIR /app
@@ -23,7 +23,8 @@ ENV NODE_OPTIONS="--max-old-space-size=2048"
 COPY ${WORK_DIR}/package.json ./
 
 # Install dependencies
-RUN yarn install
+# npm is not used at runtime and its bundled packages carry open CVEs
+RUN yarn install && yarn cache clean && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 # Optionally, you can add a label with the commit ID
 LABEL commit_id=$COMMIT_ID

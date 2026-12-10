@@ -11,11 +11,13 @@ COPY ${WORK_DIR}/src ./src
 RUN mvn -B -f /app/pom.xml package
 
 # ─────────────── RUNTIME STAGE ───────────────
-FROM gcr.io/distroless/java17-debian12:nonroot@sha256:06484c2a9dcc9070aeafbc0fe752cb9f73bc0cea5c311f6a516e9010061998ad
+FROM eclipse-temurin:17-jre
 
 WORKDIR /opt/egov
 
 # Copy artifact from the build stage
 COPY --from=build /app/target/*.jar ./application.jar
+
+USER 65532:65532
 
 ENTRYPOINT ["java", "-jar", "application.jar"]

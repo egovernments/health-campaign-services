@@ -151,14 +151,10 @@ const config = {
     // A clone whose sheet is not its source's file (e.g. a template that added or dropped Outside Household and carries the
     // source's users) still reuses its source campaign's users, matched by phone; "false" reuses none, as before
     cloneReuseSourceUsersOnNewSheet: (process.env.CAMPAIGN_CLONE_REUSE_SOURCE_USERS_ON_NEW_SHEET || "true").toLowerCase() !== "false",
-    // A new clone does not keep its source's delivery (cycle) dates, nor, for a campaign type outside
-    // CAMPAIGN_DELIVERY_CONDITION_TYPES, its delivery rules (dates and conditions); the planner sets the clone's own;
-    // "false" keeps them
+    // A new clone does not keep its source's delivery (cycle) dates, nor, for a campaign type whose MDMS projectTypes record
+    // does not offer OUTSIDEHOUSEHOLD in deliveryMethods, its delivery rules (dates and conditions); the planner sets the
+    // clone's own; "false" keeps them
     clearCloneDeliveryDates: (process.env.CAMPAIGN_CLONE_CLEAR_DELIVERY_DATES || "true").toLowerCase() !== "false",
-    // Campaign types (comma-separated) with delivery conditions: only their clones keep the source's delivery rules (without
-    // the dates) and only their templates keep the earlier data when Outside Household is changed
-    deliveryConditionCampaignTypes: (process.env.CAMPAIGN_DELIVERY_CONDITION_TYPES || "POLIO")
-        .split(",").map(type => type.trim().toUpperCase()).filter(Boolean),
     // After a save that adds or drops Outside Household, the new template keeps the users, targets and facilities of the
     // file the campaign had before; "false" gives an empty template, as before
     keepDataOnOutsideHouseholdChange: (process.env.CAMPAIGN_KEEP_DATA_ON_OUTSIDE_HOUSEHOLD_CHANGE || "true").toLowerCase() !== "false",
@@ -394,6 +390,12 @@ const config = {
     moduleName: process.env.MODULE_NAME || "HCM-ADMIN-CONSOLE",
     formConfigTemplateName: process.env.FORM_CONFIG_TEMPLATE_NAME || "FormConfigTemplate",
     formConfigName: process.env.FORM_CONFIG_NAME || "FormConfig",
+    transformedFormConfigName: process.env.TRANSFORMED_FORM_CONFIG_NAME || "TransformedFormConfig",
+    appFlowConfigName: process.env.APP_FLOW_CONFIG_NAME || "AppFlowConfig",
+    appConfigCloneSearchPageSize: process.env.APP_CONFIG_CLONE_SEARCH_PAGE_SIZE ? parseInt(process.env.APP_CONFIG_CLONE_SEARCH_PAGE_SIZE, 10) : 500,
+    appConfigCloneCreateAttempts: process.env.APP_CONFIG_CLONE_CREATE_ATTEMPTS ? parseInt(process.env.APP_CONFIG_CLONE_CREATE_ATTEMPTS, 10) : 3,
+    appConfigCloneConfirmRetries: process.env.APP_CONFIG_CLONE_CONFIRM_RETRIES ? parseInt(process.env.APP_CONFIG_CLONE_CONFIRM_RETRIES, 10) : 10,
+    appConfigCloneConfirmPollIntervalMs: process.env.APP_CONFIG_CLONE_CONFIRM_POLL_INTERVAL_MS ? parseInt(process.env.APP_CONFIG_CLONE_CONFIRM_POLL_INTERVAL_MS, 10) : 1000,
     emailNotificationId: process.env.EMAIL_NOTIFICATION_ID || "support@egov.org.in" ,
     egovLogoLink: process.env.EGOV_LOGO_LINK || "https://digit-sandbox-prod-s3.s3.ap-south-1.amazonaws.com/assets/Reverse+Orange+%26+White.png",
     readMeTab: process.env.READ_ME_TAB || "HCM_README_SHEETNAME",

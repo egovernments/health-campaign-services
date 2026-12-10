@@ -1,5 +1,5 @@
 # Use an official Node runtime as a parent image
-FROM node:14@sha256:a158d3b9b4e3fa813fa6c8c590b8f0a860e015ad4e59bbce5744d2f6fd8461aa
+FROM node:22-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6
 
 ARG WORK_DIR
 
@@ -13,10 +13,11 @@ COPY ${WORK_DIR}/. .
 COPY package*.json ./
 
 # Install any dependencies
-RUN npm install
+# npm is only needed to install; remove it so its bundled packages are not in the image
+RUN npm install && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 # Set server port
 ENV SERVER_PORT=8080
 
 # Define the command to run your app using CMD which defines your runtime
-CMD ["npm", "start"]
+CMD ["node", "server.js"]
