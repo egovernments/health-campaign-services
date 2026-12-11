@@ -7,7 +7,7 @@ flatten + write runs inside ClickHouse as one INSERT ... SELECT per slice
 <database>.user_action_entity_sql_test, never to user_action_entity.
 Entity name `user_action_test` (dag_id user_action_test_transformation).
 
-Known differences from user_action_transformation.py (all deliberate)
+Known differences from the Python user_action_transformation.py (all deliberate)
     - stg_user_action is read with FINAL (the Python DAG reads every version and
       relies on the silver table's own ReplacingMergeTree to collapse them).
     - now() is evaluated once per statement; a row that fails to build aborts
@@ -156,6 +156,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     # server timestamp for synced_*, client timestamp for task_dates; 0 -> epoch defaults
     ("synced_time_stamp", "fromUnixTimestamp64Milli(joined.last_modified_time, 'UTC')"),
     ("synced_time", "joined.last_modified_time"),

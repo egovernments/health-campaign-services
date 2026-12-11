@@ -18,14 +18,16 @@ tables onto every row; here each right side is a projection point lookup
 bounded to the slice's own beneficiary refs, and the branch is chosen per
 row in the column expressions.
 
-Known differences from project_task_transformation.py (all deliberate)
+Known differences from the Python project_task_transformation.py (all deliberate)
     - The bridge, household and individual sides are ONE row per
       client_reference_id (newest version, ties by id); the Python DAG's
       "last writer wins" in undefined result order.
     - stg_project_address is one boundary per project (14's prj_by_project).
-    - age / date_of_birth / gender are blank when the individual is not found;
-      the Python DAG writes age 680 there since stg_individual.date_of_birth
-      became a non-nullable Date32 (§8c).
+    - The campaign-specific values (additionalDetails fields, cycleIndex, doseIndex
+      and the individual's age / gender / dateOfBirth) are not silver columns: they
+      are project_task_campaign_field rows (the raw additional_details blob stays). age / gender / dateOfBirth are left out
+      when the individual is not found; the Python DAG wrote age 680 there since
+      stg_individual.date_of_birth became a non-nullable Date32 (§8c).
     - now() is evaluated once per statement; a row that fails to build aborts
       the slice instead of being skipped with a log line.
 """
@@ -77,7 +79,7 @@ from sql_flatten_common import (  # noqa: E402
 #                                                  (14's prj_by_client_ref, ONE row per task-side ref)
 #   stg_household                 household        household.client_reference_id = beneficiary ref          member_count   (HOUSEHOLD projects only)
 #                                                  AND tenant (prj_by_client_ref, one row per ref)
-#   stg_individual                individual       individual.client_reference_id = beneficiary ref         date_of_birth, gender, age (INDIVIDUAL only)
+#   stg_individual                individual       individual.client_reference_id = beneficiary ref         child keys dateOfBirth, gender, age (INDIVIDUAL only)
 #                                                  AND tenant (prj_by_client_ref, one row per ref)
 #   boundary-service response     levels           (tenant_id, hierarchy_type, lookup boundary code)        level_one_code .. level_nine_code
 #   user-service response         users            (tenant_id, client_created_by)                           user_name, name_of_user, role, user_address
@@ -208,6 +210,8 @@ def joined_rows_sql(f: ProjectTaskSliceFilter) -> str:
         task.project_id                               AS project_id,
         task.project_beneficiary_client_reference_id  AS project_beneficiary_client_reference_id,
         task.additional_details                       AS additional_details,
+        task.created_by                               AS created_by,
+        task.last_modified_by                         AS last_modified_by,
         task.created_time                             AS created_time,
         task.last_modified_time                       AS last_modified_time,
         task.client_created_time                      AS client_created_time,
@@ -282,7 +286,6 @@ def helper_expressions(f: ProjectTaskSliceFilter) -> list[tuple[str, str]]:
         ("task_fields",
          "arrayMap(f -> (JSONExtractString(f, 'key'), JSONExtractString(f, 'value')), "
          "arrayFilter(f -> JSONHas(f, 'key'), JSONExtractArrayRaw(joined.additional_details, 'fields')))"),
-        ("field_delivery_strategy",  "arrayLast(t -> t.1 = 'deliveryStrategy', task_fields).2"),
         ("field_cycle_index",        "arrayLast(t -> t.1 = 'cycleIndex', task_fields).2"),
         ("field_dose_index",         "arrayLast(t -> t.1 = 'doseIndex', task_fields).2"),
         ("field_product_variant_id", "arrayLast(t -> t.1 = 'productVariantId', task_fields).2"),
@@ -364,11 +367,16 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
      "if(has_resource, joined.resource_client_reference_id, concat(joined.status, '-', joined.client_reference_id))"),
     ("task_client_reference_id", "joined.client_reference_id"),
     ("project_beneficiary_client_reference_id", "joined.project_beneficiary_client_reference_id"),
-    # audit columns come from the CLIENT audit trail, not the server one
-    ("created_by", "joined.client_created_by"),
-    ("last_modified_by", "joined.client_last_modified_by"),
-    ("created_time", "joined.client_created_time"),
-    ("last_modified_time", "joined.client_last_modified_time"),
+    # same rule as every silver table: no prefix = server auditDetails (last_modified_time is the
+    # version), client_* = the phone's clientAuditDetails
+    ("created_by", "joined.created_by"),
+    ("last_modified_by", "joined.last_modified_by"),
+    ("created_time", "joined.created_time"),
+    ("last_modified_time", "joined.last_modified_time"),
+    ("client_created_by", "joined.client_created_by"),
+    ("client_last_modified_by", "joined.client_last_modified_by"),
+    ("client_created_time", "joined.client_created_time"),
+    ("client_last_modified_time", "joined.client_last_modified_time"),
     ("product_variant", "if(has_resource, joined.resource_product_variant_id, field_product_variant_id)"),
     ("product_name", "joined.product_name"),
     ("quantity",
@@ -384,6 +392,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     ("user_address", "users.user_address"),
     ("latitude", "joined.address_latitude"),
     ("longitude", "joined.address_longitude"),
@@ -394,20 +403,12 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     *[(column, f"levels.{column}") for column in LEVEL_COLUMNS],
     # all-or-nothing with the levels: blank unless a lookup key existed (= attach_boundary_levels)
     ("hierarchy_type", "if(joined.lookup_boundary_code != '', joined.hierarchy_type, '')"),
-    ("age", "if(individual_known, toUInt32(greatest(toInt64(0), age_months)), toUInt32(0))"),
-    ("gender", "if(individual_known, joined.individual_gender, '')"),
-    # via Int32 days: a plain if() between a Date32 join column and a Date32 constant hits a
-    # ClickHouse LOGICAL_ERROR ("Cannot get native value for column with type Date32") on some blocks
-    ("date_of_birth",
-     "toDate32(if(individual_known, ifNull(toInt32(joined.individual_date_of_birth), toInt32(0)), toInt32(0)))"),
-    ("cycleIndex", "toUInt8(cycle_index_value)"),
-    ("doseIndex", "toUInt8(dose_index_value)"),
-    ("delivery_strategy", "field_delivery_strategy"),
     # server timestamps for the synced_* columns, client timestamp for task_dates; 0 -> epoch defaults
     ("synced_time_stamp", "fromUnixTimestamp64Milli(joined.created_time, 'UTC')"),
     ("synced_date", "toDate32(fromUnixTimestamp64Milli(joined.last_modified_time, 'UTC'))"),
     ("synced_time", "joined.last_modified_time"),
     ("task_dates", "toDate32(fromUnixTimestamp64Milli(joined.client_last_modified_time, 'UTC'))"),
+    # the bronze blob as received; its keys are also typed into project_task_campaign_field
     ("additional_details", "joined.additional_details"),
     ("project_id", "joined.project_id"),
     ("project_type", "joined.project_type"),

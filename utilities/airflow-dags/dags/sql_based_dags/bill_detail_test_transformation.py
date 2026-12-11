@@ -7,7 +7,7 @@ INSERT ... SELECT per slice (see sql_flatten_common.py for how a run works).
 Writes to <database>.bill_detail_entity_sql_test, never to bill_detail_entity.
 Entity name `bill_detail_test` (dag_id bill_detail_test_transformation).
 
-Known differences from bill_detail_transformation.py (all deliberate)
+Known differences from the Python bill_detail_transformation.py (all deliberate)
     - stg_expense_billdetail is read with FINAL (the Python DAG reads every version).
     - line_items / payable_line_items are built in SQL, sorted by line item id,
       with amount / paidAmount written as plain decimal numbers. The Python
@@ -58,6 +58,7 @@ from sql_flatten_common import (  # noqa: E402
 #                                               (14's prj_by_billdetail, grouped per detail)           arrays)
 #   stg_project_staff              staff        staff.staff_id = detail.last_modified_by AND tenant    the project id of the user's lowest-id
 #                                               (14's prj_by_staff)                                    non-deleted staff row
+
 #   stg_project (FINAL)            project      project.id = staff.first_project_id AND tenant         project_* columns, campaign_number,
 #                                                                                                      hierarchy_type
 #   boundary-service response      levels       (tenant_id, hierarchy_type, bill.locality_code)        level_one_code .. level_nine_code
@@ -295,6 +296,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     *[(column, f"levels.{column}") for column in LEVEL_COLUMNS],
     ("hierarchy_type", "if(joined.bill_locality_code != '', joined.hierarchy_type, '')"),
     ("project_id", "joined.project_id"),

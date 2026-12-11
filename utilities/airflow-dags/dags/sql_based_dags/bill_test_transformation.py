@@ -7,7 +7,7 @@ flatten + write runs inside ClickHouse as one INSERT ... SELECT per slice
 <database>.bill_entity_sql_test, never to bill_entity.
 Entity name `bill_test` (dag_id bill_test_transformation).
 
-Known differences from bill_transformation.py (all deliberate)
+Known differences from the Python bill_transformation.py (all deliberate)
     - stg_expense_bill is read with FINAL (the Python DAG reads every version).
     - The payer is the LOWEST-id party of the bill after taking each party row's
       newest version (the Python DAG's `ORDER BY party.id LIMIT 1 BY b.id` over
@@ -57,6 +57,7 @@ from sql_flatten_common import (  # noqa: E402
 #                                               (14's prj_by_bill, grouped per bill)
 #   stg_project_staff          staff            staff.staff_id = bill.last_modified_by AND tenant     the project id of the user's lowest-id
 #                                               (14's prj_by_staff)                                   non-deleted staff row
+
 #   stg_project (FINAL)        project          project.id = staff.first_project_id AND tenant        project_* columns, campaign_number,
 #                                                                                                     hierarchy_type
 #   boundary-service response  levels           (tenant_id, hierarchy_type, bill.locality_code)       level_one_code .. level_nine_code
@@ -252,6 +253,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     *[(column, f"levels.{column}") for column in LEVEL_COLUMNS],
     ("hierarchy_type", "if(joined.locality_code != '', joined.hierarchy_type, '')"),
     ("project_id", "joined.project_id"),

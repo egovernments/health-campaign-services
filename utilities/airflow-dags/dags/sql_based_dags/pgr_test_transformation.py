@@ -7,7 +7,7 @@ flatten + write runs inside ClickHouse as one INSERT ... SELECT per slice
 <database>.pgr_complaints_entity_sql_test, never to pgr_complaints_entity.
 Entity name `pgr_test` (dag_id pgr_test_transformation).
 
-Known differences from pgr_transformation.py (all deliberate)
+Known differences from the Python pgr_transformation.py (all deliberate)
     - stg_pgr_service is read with FINAL (the Python DAG reads every version).
       Its sort key is (tenant_id, service_request_id), so the slice's `id`
       range does not prune below the tenant -- the same is true of the Python
@@ -194,6 +194,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     ("user_address", "users.user_address"),
     *[(column, f"levels.{column}") for column in LEVEL_COLUMNS],
     ("hierarchy_type", "if(joined.address_locality_code != '', joined.hierarchy_type, '')"),

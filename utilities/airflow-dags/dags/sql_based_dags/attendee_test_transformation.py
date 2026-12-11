@@ -7,7 +7,7 @@ flatten + write runs inside ClickHouse as one INSERT ... SELECT per slice
 <database>.attendee_entity_sql_test, never to attendee_entity.
 Entity name `attendee_test` (dag_id attendee_test_transformation).
 
-Known differences from attendee_transformation.py (all deliberate)
+Known differences from the Python attendee_transformation.py (all deliberate)
     - stg_attendance_attendee is read with FINAL (the Python DAG reads every version).
     - The user -> project bridge takes the newest version of each staff row and
       drops it if deleted, then the lowest staff row id per user; stg_project is
@@ -50,6 +50,7 @@ from sql_flatten_common import (  # noqa: E402
 #                                                                                                           register_number
 #   stg_project_staff               staff            staff.staff_id = individual.user_uuid AND tenant       the project id of the user's lowest-id
 #                                                    (14's prj_by_staff)                                    non-deleted staff row
+
 #   stg_project (FINAL)             project          project.id = staff.first_project_id AND tenant         project_* columns, campaign_number,
 #                                                                                                           hierarchy_type
 #   stg_project_address             project_address  project_address.project_id = project.id AND tenant     the boundary code FALLBACK
@@ -181,6 +182,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     ("register_service_code", "joined.register_service_code"),
     ("register_name", "joined.register_name"),
     ("register_number", "joined.register_number"),

@@ -7,7 +7,7 @@ one INSERT ... SELECT per slice (see sql_flatten_common.py for how a run
 works). Writes to <database>.stock_reconciliation_entity_sql_test, never to
 stock_reconciliation_entity. Entity name `stock_reconciliation_test`.
 
-Known differences from stock_reconciliation_transformation.py (all deliberate)
+Known differences from the Python stock_reconciliation_transformation.py (all deliberate)
     - stg_stock_reconciliation is read with FINAL (the Python DAG reads every
       version and relies on the silver table's own ReplacingMergeTree).
     - stg_project_address is read through 14's prj_by_project as one boundary
@@ -244,6 +244,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     ("user_address", "users.user_address"),
     ("synced_time_stamp", "fromUnixTimestamp64Milli(joined.last_modified_time, 'UTC')"),
     ("synced_time", "joined.last_modified_time"),

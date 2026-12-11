@@ -14,7 +14,7 @@ the user-service and its boundary from the user's project (the staff bridge);
 any other facility resolves through stg_facility -> stg_address, falling back
 to the referenced project's boundary for PROJECT references.
 
-Known differences from stock_transformation.py (all deliberate)
+Known differences from the Python stock_transformation.py (all deliberate)
     - stg_stock is read with FINAL (the Python DAG reads every version).
     - The staff bridge takes the newest version of each staff row and drops it
       if deleted, then the lowest staff row id per user; stg_project_address is
@@ -40,7 +40,6 @@ from sql_flatten_common import (  # noqa: E402
     cycle_index_expressions,
     json_double_or_null_sql,
     json_int_or_zero_sql,
-    json_object_sql,
     json_value_sql,
     project_address_join_sql,
     project_join_sql,
@@ -189,6 +188,8 @@ def joined_rows_sql(f: StockSliceFilter) -> str:
         stock.client_last_modified_time             AS client_last_modified_time,
         stock.client_created_by                     AS client_created_by,
         stock.client_last_modified_by               AS client_last_modified_by,
+        stock.created_by                            AS created_by,
+        stock.last_modified_by                      AS last_modified_by,
         stock.created_time                          AS created_time,
         {FACILITY_ID_SQL}                           AS facility_id,
         {FACILITY_TYPE_SQL}                         AS facility_type_derived,
@@ -281,9 +282,7 @@ def helper_expressions(f: StockSliceFilter) -> list[tuple[str, str]]:
          f"arrayMap(fld -> (JSONExtractString(fld, 'key'), if(JSONExtractString(fld, 'key') IN ({double_keys}), "
          f"{json_double_or_null_sql('fld')}, {json_value_sql('fld')})), "
          "arrayFilter(fld -> JSONHas(fld, 'key'), JSONExtractArrayRaw(joined.additional_details, 'fields')))"),
-        ("additional_details_pairs", "arrayConcat(field_pairs, [('cycleIndex', cycle_index_json)])"),
-        ("additional_details_json", json_object_sql("additional_details_pairs")),
-        # stock_campaign_field rows: every key of the derived blob (cycleIndex as a number), plus the
+        # stock_campaign_field rows: the fields, cycleIndex (as a number), plus the
         # facility's own additionalFields `target` (0 = STAFF facility or no target key, left out)
         ("campaign_field_pairs",
          "arrayConcat(field_pairs, [('cycleIndex', cycle_index_number_json)], "
@@ -306,15 +305,21 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     ("user_address", "users.user_address"),
     ("date_of_entry", "if(joined.date_of_entry != 0, joined.date_of_entry, joined.last_modified_time)"),
     *[(column, f"levels.{column}") for column in LEVEL_COLUMNS],
     ("hierarchy_type", "if(joined.boundary_code != '', joined.hierarchy_type, '')"),
-    # the CLIENT audit trail feeds created_*/last_modified_* on this entity (inverted vs the others)
-    ("created_by", "joined.client_created_by"),
-    ("last_modified_by", "joined.client_last_modified_by"),
-    ("created_time", "joined.client_created_time"),
-    ("last_modified_time", "joined.client_last_modified_time"),
+    # same rule as every silver table: no prefix = server auditDetails (last_modified_time is the
+    # version), client_* = the phone's clientAuditDetails
+    ("created_by", "joined.created_by"),
+    ("last_modified_by", "joined.last_modified_by"),
+    ("created_time", "joined.created_time"),
+    ("last_modified_time", "joined.last_modified_time"),
+    ("client_created_by", "joined.client_created_by"),
+    ("client_last_modified_by", "joined.client_last_modified_by"),
+    ("client_created_time", "joined.client_created_time"),
+    ("client_last_modified_time", "joined.client_last_modified_time"),
     ("synced_time_stamp", "fromUnixTimestamp64Milli(joined.last_modified_time, 'UTC')"),
     ("synced_time", "joined.last_modified_time"),
     ("additional_fields", "joined.additional_details"),
@@ -324,10 +329,8 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("transacting_facility_type", "transacting_facility_type_out"),
     ("facility_level", "facility_level_out"),
     ("transacting_facility_level", "transacting_facility_level_out"),
-    ("facility_target", "facility_target_out"),
     ("task_dates", "toDate32(fromUnixTimestamp64Milli(joined.client_last_modified_time, 'UTC'))"),
     ("synced_date", "toDate32(fromUnixTimestamp64Milli(joined.last_modified_time, 'UTC'))"),
-    ("additional_details", "additional_details_json"),
     ("waybill_number", "joined.waybill_number"),
     ("project_id", "joined.reference_id"),
     ("project_type", "joined.project_type"),

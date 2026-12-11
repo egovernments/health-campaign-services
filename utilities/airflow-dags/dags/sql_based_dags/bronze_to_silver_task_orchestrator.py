@@ -60,7 +60,10 @@ Variables (all read at parse time except the window overrides)
                                        default 5000
     bronze_to_silver_window_start_override / _end_override
                                        shared with the trigger orchestrator, same rules
-    sql_test_database                  read by the twins (default `analytics`)
+    sql_test_database                  database the twins read bronze stg_* from (default `analytics`)
+    sql_test_silver_database           database the twins write their *_sql_test tables to, next to the
+                                       silver tables they copy the structure of (default
+                                       `analytics_uniform_test`)
 
 Task pods (KubernetesExecutor) request TASK_POD_REQUESTS instead of the chart's
 0.5 CPU / 1 GiB: a task only plans slices, calls the eGov APIs and sends one
