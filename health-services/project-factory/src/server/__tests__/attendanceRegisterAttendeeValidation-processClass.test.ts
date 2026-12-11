@@ -147,6 +147,7 @@ describe("attendee validation user fallback resolution", () => {
         const usernameToIndividualId = new Map<string, string>();
 
         await (TemplateClass as any).resolveIndividualIdsFromCampaignUsers(
+            {},
             rows,
             usernameToIndividualId,
             "CMP-1",
@@ -697,5 +698,490 @@ describe("TemplateClass.process date range validation", () => {
         const processedRow = result.HCM_REGISTER_WORKER_SHEET.data[0];
         expect(processedRow["#status#"]).toBeUndefined();
         expect(processedRow["#errorDetails#"]).toBeUndefined();
+    });
+});
+
+describe("TemplateClass.process cross-register scope", () => {
+    const campaignStartDate = Date.UTC(2026, 3, 1);
+    const campaignEndDate = Date.UTC(2026, 3, 10);
+    let attendeeSearchBodies: any[] = [];
+
+    const mockHttp = (attendees: any[], staff: any[]) => {
+        jest.mocked(httpRequest).mockImplementation(async (_url: any, body: any, params: any) => {
+            if (body?.MdmsCriteria) return { mdms: [{ data: { multiRegisterAllowedRoles: [] } }] };
+            if (params?.serviceCode) {
+                return { attendanceRegister: [{ id: "register-uuid-1", campaignNumber: "CMP-1", startDate: campaignStartDate, endDate: Date.UTC(2026, 3, 30) }] };
+            }
+            if (params?.codes) {
+                return { Employees: [{ code: params.codes, user: { uuid: `ind-${params.codes}`, roles: [{ code: "ASHA" }] } }] };
+            }
+            if (body?.attendees) {
+                attendeeSearchBodies.push(body.attendees);
+                return { attendees };
+            }
+            if (body?.staff) {
+                const types = new Set(body.staff.staffTypes || []);
+                return { staff: staff.filter((entry: any) => types.has(entry.staffType)) };
+            }
+            return {};
+        });
+    };
+
+    const workerRow = (userName: string) => ({
+        "!row#number!": 3,
+        HCM_ATTENDANCE_REGISTER_ID: "REG-001",
+        UserName: userName,
+        HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE: "05/04/2026",
+        HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE: "",
+        HCM_ATTENDANCE_ATTENDEE_TEAM_CODE: "TEAM-1",
+    });
+
+    const approverRow = (userName: string) => ({
+        "!row#number!": 4,
+        HCM_ATTENDANCE_REGISTER_ID: "REG-001",
+        UserName: userName,
+        HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE: "05/04/2026",
+        HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE: "",
+    });
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        attendeeSearchBodies = [];
+        (TemplateClass as any).tzFormatter = null;
+        mockServerTimezone.value = "Asia/Kolkata";
+        jest.mocked(searchProjectTypeCampaignService).mockResolvedValue({
+            CampaignDetails: [{ campaignNumber: "CMP-1", startDate: campaignStartDate, endDate: campaignEndDate }],
+        });
+    });
+
+    test("searches enrollments only for the register's own users, not the whole file cache", async () => {
+        mockHttp([], []);
+        const fileWideCache: Record<string, string> = {};
+        for (let i = 0; i < 1000; i++) fileWideCache[`other-${i}`] = `ind-other-${i}`;
+        const resourceDetails: any = {
+            tenantId: "bednet",
+            campaignId: "cmp-id-1",
+            requestInfo: { apiId: "hcm" },
+            additionalDetails: { resolvedIndividualIds: fileWideCache },
+        };
+
+        await TemplateClass.process(
+            resourceDetails,
+            { HCM_REGISTER_WORKER_SHEET: [workerRow("usr-1")], HCM_REGISTER_MARKER_SHEET: [], HCM_REGISTER_APPROVER_SHEET: [] },
+            {},
+            {}
+        );
+
+        expect(attendeeSearchBodies).toHaveLength(1);
+        expect(attendeeSearchBodies[0].individualIds).toEqual(["ind-usr-1"]);
+    });
+
+    test("keeps other registers' cache entries when writing the cache back", async () => {
+        mockHttp([], []);
+        const resourceDetails: any = {
+            tenantId: "bednet",
+            campaignId: "cmp-id-1",
+            requestInfo: { apiId: "hcm" },
+            additionalDetails: { resolvedIndividualIds: { "other-1": "ind-other-1" } },
+        };
+
+        await TemplateClass.process(
+            resourceDetails,
+            { HCM_REGISTER_WORKER_SHEET: [workerRow("usr-1")], HCM_REGISTER_MARKER_SHEET: [], HCM_REGISTER_APPROVER_SHEET: [] },
+            {},
+            {}
+        );
+
+        expect(resourceDetails.additionalDetails.resolvedIndividualIds).toEqual({
+            "other-1": "ind-other-1",
+            "usr-1": "ind-usr-1",
+        });
+    });
+
+    test("blocks an approver who is active in another register when MDMS allows no roles", async () => {
+        mockHttp([], [{ userId: "ind-usr-a", staffType: "APPROVER", registerId: "other-register", denrollmentDate: null }]);
+
+        const result = await TemplateClass.process(
+            { tenantId: "bednet", campaignId: "cmp-id-1", requestInfo: { apiId: "hcm" }, additionalDetails: {} },
+            { HCM_REGISTER_WORKER_SHEET: [], HCM_REGISTER_MARKER_SHEET: [], HCM_REGISTER_APPROVER_SHEET: [approverRow("usr-a")] },
+            {},
+            {}
+        );
+
+        expect(result.HCM_REGISTER_APPROVER_SHEET.data[0]["#errorDetails#"]).toContain("HCM_ATTENDANCE_ALREADY_ENROLLED_IN_ANOTHER_REGISTER");
+    });
+
+    test("blocks a marker who is active as a marker in another register", async () => {
+        mockHttp([], [{ userId: "ind-usr-m", staffType: "OWNER", registerId: "other-register", denrollmentDate: null }]);
+
+        const result = await TemplateClass.process(
+            { tenantId: "bednet", campaignId: "cmp-id-1", requestInfo: { apiId: "hcm" }, additionalDetails: {} },
+            { HCM_REGISTER_WORKER_SHEET: [], HCM_REGISTER_MARKER_SHEET: [approverRow("usr-m")], HCM_REGISTER_APPROVER_SHEET: [] },
+            {},
+            {}
+        );
+
+        expect(result.HCM_REGISTER_MARKER_SHEET.data[0]["#errorDetails#"]).toContain("HCM_ATTENDANCE_ALREADY_ENROLLED_IN_ANOTHER_REGISTER");
+    });
+
+    test("does not block a marker who is active elsewhere only as an approver", async () => {
+        mockHttp([], [{ userId: "ind-usr-m", staffType: "APPROVER", registerId: "other-register", denrollmentDate: null }]);
+
+        const result = await TemplateClass.process(
+            { tenantId: "bednet", campaignId: "cmp-id-1", requestInfo: { apiId: "hcm" }, additionalDetails: {} },
+            { HCM_REGISTER_WORKER_SHEET: [], HCM_REGISTER_MARKER_SHEET: [approverRow("usr-m")], HCM_REGISTER_APPROVER_SHEET: [] },
+            {},
+            {}
+        );
+
+        expect(result.HCM_REGISTER_MARKER_SHEET.data[0]["#errorDetails#"] || "").not.toContain("HCM_ATTENDANCE_ALREADY_ENROLLED_IN_ANOTHER_REGISTER");
+    });
+
+    test("still blocks a worker who is active in another register", async () => {
+        mockHttp([{ individualId: "ind-usr-w", registerId: "other-register", denrollmentDate: null }], []);
+
+        const result = await TemplateClass.process(
+            { tenantId: "bednet", campaignId: "cmp-id-1", requestInfo: { apiId: "hcm" }, additionalDetails: {} },
+            { HCM_REGISTER_WORKER_SHEET: [workerRow("usr-w")], HCM_REGISTER_MARKER_SHEET: [], HCM_REGISTER_APPROVER_SHEET: [] },
+            {},
+            {}
+        );
+
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"]).toContain("HCM_ATTENDANCE_ALREADY_ENROLLED_IN_ANOTHER_REGISTER");
+    });
+});
+
+describe("TemplateClass.process campaign user lookup and re-upload", () => {
+    const campaignStartDate = Date.UTC(2026, 3, 1);
+    const campaignEndDate = Date.UTC(2026, 3, 10);
+    const missingInHrms = new Set(["missing-1"]);
+
+    const mockHttp = (attendees: any[] = [], prefillUnmappedRows?: boolean) => {
+        jest.mocked(httpRequest).mockImplementation(async (_url: any, body: any, params: any) => {
+            if (body?.MdmsCriteria?.schemaCode === "HCM-ADMIN-CONSOLE.attendanceBulkMappingConfig") return { mdms: [{ data: { prefillUnmappedRows } }] };
+            if (body?.MdmsCriteria) return { mdms: [{ data: { multiRegisterAllowedRoles: [] } }] };
+            if (params?.serviceCode) {
+                return { attendanceRegister: [{ id: "register-uuid-1", campaignNumber: "CMP-1", startDate: campaignStartDate, endDate: Date.UTC(2026, 3, 30) }] };
+            }
+            if (params?.codes) {
+                if (missingInHrms.has(params.codes)) return { Employees: [] };
+                return { Employees: [{ code: params.codes, user: { uuid: `ind-${params.codes}`, roles: [{ code: "ASHA" }] } }] };
+            }
+            if (body?.attendees) return { attendees };
+            if (body?.staff) return { staff: [] };
+            return {};
+        });
+    };
+
+    const sheet = (userName: string, enrollment = "05/04/2026") => ({
+        HCM_REGISTER_WORKER_SHEET: [{
+            "!row#number!": 3,
+            HCM_ATTENDANCE_REGISTER_ID: "REG-001",
+            UserName: userName,
+            HCM_ADMIN_CONSOLE_USER_WORKER_ID: `wid-${userName}`,
+            HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE: enrollment,
+            HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE: "",
+            HCM_ATTENDANCE_ATTENDEE_TEAM_CODE: "TEAM-1",
+        }],
+        HCM_REGISTER_MARKER_SHEET: [],
+        HCM_REGISTER_APPROVER_SHEET: [],
+    });
+
+    const userLoads = () => jest.mocked(getRelatedDataWithCampaign).mock.calls.filter(([type]) => type === "user").length;
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        (TemplateClass as any).tzFormatter = null;
+        mockServerTimezone.value = "Asia/Kolkata";
+        jest.mocked(searchProjectTypeCampaignService).mockResolvedValue({
+            CampaignDetails: [{ campaignNumber: "CMP-1", startDate: campaignStartDate, endDate: campaignEndDate }],
+        });
+        jest.mocked(getRelatedDataWithCampaign).mockResolvedValue([]);
+        jest.mocked(searchWorkersByIds).mockResolvedValue([] as any);
+    });
+
+    test("loads campaign user rows once for an upload validated register by register", async () => {
+        mockHttp();
+        const resourceDetails: any = { tenantId: "bednet", campaignId: "cmp-id-1", requestInfo: {}, additionalDetails: {} };
+
+        for (let i = 0; i < 3; i++) {
+            await TemplateClass.process(resourceDetails, sheet("missing-1"), {}, {});
+        }
+
+        expect(userLoads()).toBe(1);
+    });
+
+    test("skips the campaign user load when HRMS resolved every username", async () => {
+        mockHttp();
+
+        await TemplateClass.process({ tenantId: "bednet", campaignId: "cmp-id-1", requestInfo: {}, additionalDetails: {} }, sheet("usr-1"), {}, {});
+
+        expect(userLoads()).toBe(0);
+    });
+
+    test("accepts a re-uploaded real enrollment date that differs from campaign start", async () => {
+        mockHttp([{ individualId: "ind-usr-r", registerId: "register-uuid-1", enrollmentDate: midnightEpochInTz(2026, 3, 5), denrollmentDate: null }]);
+
+        const result = await TemplateClass.process(
+            { tenantId: "bednet", campaignId: "cmp-id-1", type: "attendanceRegisterUserBulkMapping", requestInfo: {}, additionalDetails: {} },
+            sheet("usr-r", "05/04/2026"),
+            {},
+            {}
+        );
+
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"] || "").toBe("");
+    });
+
+    const bulkDetails = (): any => ({ tenantId: "bednet", campaignId: "cmp-id-1", type: "attendanceRegisterUserBulkMapping", requestInfo: {}, additionalDetails: {} });
+    const enrolledBeforeCampaign = () => [{ individualId: "ind-usr-r", registerId: "register-uuid-1", enrollmentDate: midnightEpochInTz(2026, 2, 25), denrollmentDate: null }];
+
+    test("accepts an unchanged real enrollment date that is now outside the campaign range", async () => {
+        mockHttp(enrolledBeforeCampaign());
+
+        const result = await TemplateClass.process(bulkDetails(), sheet("usr-r", "25/03/2026"), {}, {});
+
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"] || "").toBe("");
+    });
+
+    test("still rejects an edited enrollment date outside the campaign range", async () => {
+        mockHttp(enrolledBeforeCampaign());
+
+        const result = await TemplateClass.process(bulkDetails(), sheet("usr-r", "24/03/2026"), {}, {});
+
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"]).toContain("HCM_ATTENDANCE_ATTENDEE_DATE_OUT_OF_RANGE");
+    });
+
+    test("rejects an edited enrollment date after the stored de-enrollment date", async () => {
+        mockHttp([{ individualId: "ind-usr-r", registerId: "register-uuid-1", enrollmentDate: midnightEpochInTz(2026, 3, 3), denrollmentDate: midnightEpochInTz(2026, 3, 8) }]);
+        const upload = sheet("usr-r", "09/04/2026");
+        upload.HCM_REGISTER_WORKER_SHEET[0].HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE = "08/04/2026";
+
+        const result = await TemplateClass.process(bulkDetails(), upload, {}, {});
+
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"]).toContain("DEENROLLMENT_BEFORE_ENROLLMENT");
+    });
+
+    const enrolledOnSixth = () => [{ individualId: "ind-usr-r", registerId: "register-uuid-1", enrollmentDate: midnightEpochInTz(2026, 3, 6), denrollmentDate: null }];
+    const movedToCampaignStart = () => {
+        const upload = sheet("usr-r", "01/04/2026");
+        upload.HCM_REGISTER_WORKER_SHEET[0].HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE = "03/04/2026";
+        return upload;
+    };
+
+    test("checks de-enrollment against the stored enrollment, since enrollment edits are not sent", async () => {
+        mockHttp(enrolledOnSixth(), false);
+
+        const result = await TemplateClass.process(bulkDetails(), movedToCampaignStart(), {}, {});
+
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"]).toContain("DEENROLLMENT_BEFORE_ENROLLMENT");
+    });
+
+    const deEnrolledOnEighth = () => [{ individualId: "ind-usr-r", registerId: "register-uuid-1", enrollmentDate: midnightEpochInTz(2026, 3, 5), denrollmentDate: midnightEpochInTz(2026, 3, 8) }];
+    const campaignEndTyped = () => {
+        const upload = sheet("usr-r", "05/04/2026");
+        upload.HCM_REGISTER_WORKER_SHEET[0].HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE = "10/04/2026";
+        return upload;
+    };
+
+    test("treats a campaign-end de-enrollment as a real change when prefill is off", async () => {
+        mockHttp(deEnrolledOnEighth(), false);
+
+        const result = await TemplateClass.process(bulkDetails(), campaignEndTyped(), {}, {});
+
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"]).toContain("HCM_ATTENDANCE_CANNOT_CHANGE_DEENROLLMENT_DATE");
+    });
+
+    test("treats a campaign-end de-enrollment as the template default when prefill is on", async () => {
+        mockHttp(deEnrolledOnEighth(), true);
+
+        const result = await TemplateClass.process(bulkDetails(), campaignEndTyped(), {}, {});
+
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"] || "").toBe("");
+    });
+
+    test("rejects a de-enrollment date before the stored enrollment when the enrollment cell is blank", async () => {
+        mockHttp([{ individualId: "ind-usr-r", registerId: "register-uuid-1", enrollmentDate: midnightEpochInTz(2026, 3, 6), denrollmentDate: null }]);
+        const upload = sheet("usr-r", "");
+        upload.HCM_REGISTER_WORKER_SHEET[0].HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE = "04/04/2026";
+
+        const result = await TemplateClass.process(bulkDetails(), upload, {}, {});
+
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"]).toContain("DEENROLLMENT_BEFORE_ENROLLMENT");
+    });
+});
+
+describe("TemplateClass.process cache-first HRMS lookups", () => {
+    const campaignStartDate = Date.UTC(2026, 3, 1);
+    const campaignEndDate = Date.UTC(2026, 3, 10);
+    let allowedRoles: string[] = [];
+    let hrmsCodes: string[] = [];
+
+    const mockHttp = (attendees: any[] = [], roles: string[] = ["ASHA"], staff: any[] = []) => {
+        jest.mocked(httpRequest).mockImplementation(async (_url: any, body: any, params: any) => {
+            if (body?.MdmsCriteria) return { mdms: [{ data: { multiRegisterAllowedRoles: allowedRoles } }] };
+            if (params?.serviceCode) {
+                return { attendanceRegister: [{ id: "register-uuid-1", campaignNumber: "CMP-1", startDate: campaignStartDate, endDate: Date.UTC(2026, 3, 30) }] };
+            }
+            if (params?.codes) {
+                hrmsCodes.push(params.codes);
+                return { Employees: [{ code: params.codes, user: { uuid: `ind-${params.codes}`, roles: roles.map((code) => ({ code })) } }] };
+            }
+            if (body?.Individual?.id) {
+                return {
+                    Individual: body.Individual.id
+                        .filter((id: string) => id.startsWith("ind-"))
+                        .map((id: string) => ({ id, userDetails: { username: id.slice(4) } })),
+                };
+            }
+            if (body?.attendees) return { attendees };
+            if (body?.staff) {
+                const types = new Set(body.staff.staffTypes || []);
+                return { staff: staff.filter((entry: any) => types.has(entry.staffType)) };
+            }
+            return {};
+        });
+    };
+
+    const sheet = (...userNames: string[]) => ({
+        HCM_REGISTER_WORKER_SHEET: userNames.map((userName, i) => ({
+            "!row#number!": 3 + i,
+            HCM_ATTENDANCE_REGISTER_ID: "REG-001",
+            UserName: userName,
+            HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE: "05/04/2026",
+            HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE: "",
+            HCM_ATTENDANCE_ATTENDEE_TEAM_CODE: "TEAM-1",
+        })),
+        HCM_REGISTER_MARKER_SHEET: [],
+        HCM_REGISTER_APPROVER_SHEET: [],
+    });
+
+    const details = (cache: Record<string, string>): any => ({
+        tenantId: "bednet",
+        campaignId: "cmp-id-1",
+        requestInfo: {},
+        additionalDetails: { resolvedIndividualIds: cache },
+    });
+
+    const activeElsewhere = (individualId: string) => [{ individualId, registerId: "other-register", denrollmentDate: null }];
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        allowedRoles = [];
+        hrmsCodes = [];
+        (TemplateClass as any).tzFormatter = null;
+        mockServerTimezone.value = "Asia/Kolkata";
+        jest.mocked(searchProjectTypeCampaignService).mockResolvedValue({
+            CampaignDetails: [{ campaignNumber: "CMP-1", startDate: campaignStartDate, endDate: campaignEndDate }],
+        });
+        jest.mocked(getRelatedDataWithCampaign).mockResolvedValue([]);
+        jest.mocked(searchWorkersByIds).mockResolvedValue([] as any);
+    });
+
+    test("skips HRMS when every username is cached and nobody is active elsewhere", async () => {
+        allowedRoles = ["SUPERVISOR"];
+        mockHttp();
+
+        await TemplateClass.process(details({ "usr-1": "ind-usr-1" }), sheet("usr-1"), {}, {});
+
+        expect(hrmsCodes).toEqual([]);
+    });
+
+    test("calls HRMS only for usernames missing from the cache", async () => {
+        mockHttp();
+
+        await TemplateClass.process(details({ "usr-1": "ind-usr-1" }), sheet("usr-1", "usr-2"), {}, {});
+
+        expect(hrmsCodes).toEqual(["usr-2"]);
+    });
+
+    test("fetches roles for a cached worker active elsewhere and exempts an allowed role", async () => {
+        allowedRoles = ["SUPERVISOR"];
+        mockHttp(activeElsewhere("ind-usr-1"), ["SUPERVISOR"]);
+
+        const result = await TemplateClass.process(details({ "usr-1": "ind-usr-1" }), sheet("usr-1"), {}, {});
+
+        expect(hrmsCodes).toEqual(["usr-1"]);
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"] || "").not.toContain("HCM_ATTENDANCE_ALREADY_ENROLLED_IN_ANOTHER_REGISTER");
+    });
+
+    test("still blocks a cached worker active elsewhere without an allowed role", async () => {
+        allowedRoles = ["SUPERVISOR"];
+        mockHttp(activeElsewhere("ind-usr-1"), ["ASHA"]);
+
+        const result = await TemplateClass.process(details({ "usr-1": "ind-usr-1" }), sheet("usr-1"), {}, {});
+
+        expect(hrmsCodes).toEqual(["usr-1"]);
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"]).toContain("HCM_ATTENDANCE_ALREADY_ENROLLED_IN_ANOTHER_REGISTER");
+    });
+
+    test("fetches roles for a cached approver active elsewhere and exempts an allowed role", async () => {
+        allowedRoles = ["SUPERVISOR"];
+        mockHttp([], ["SUPERVISOR"], [{ userId: "ind-usr-a", staffType: "APPROVER", registerId: "other-register", denrollmentDate: null }]);
+        const approverSheet = {
+            HCM_REGISTER_WORKER_SHEET: [],
+            HCM_REGISTER_MARKER_SHEET: [],
+            HCM_REGISTER_APPROVER_SHEET: [{
+                "!row#number!": 3,
+                HCM_ATTENDANCE_REGISTER_ID: "REG-001",
+                UserName: "usr-a",
+                HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE: "05/04/2026",
+                HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE: "",
+            }],
+        };
+
+        const result = await TemplateClass.process(details({ "usr-a": "ind-usr-a" }), approverSheet, {}, {});
+
+        expect(hrmsCodes).toEqual(["usr-a"]);
+        expect(result.HCM_REGISTER_APPROVER_SHEET.data[0]["#errorDetails#"] || "").not.toContain("HCM_ATTENDANCE_ALREADY_ENROLLED_IN_ANOTHER_REGISTER");
+    });
+
+    test("does not look up roles when MDMS allows no roles", async () => {
+        mockHttp(activeElsewhere("ind-usr-1"));
+
+        const result = await TemplateClass.process(details({ "usr-1": "ind-usr-1" }), sheet("usr-1"), {}, {});
+
+        expect(hrmsCodes).toEqual([]);
+        expect(result.HCM_REGISTER_WORKER_SHEET.data[0]["#errorDetails#"]).toContain("HCM_ATTENDANCE_ALREADY_ENROLLED_IN_ANOTHER_REGISTER");
+    });
+
+    test("drops a cached id that belongs to another user and resolves through HRMS", async () => {
+        mockHttp();
+        const resourceDetails = details({ "usr-1": "ind-usr-9" });
+
+        await TemplateClass.process(resourceDetails, sheet("usr-1"), {}, {});
+
+        expect(hrmsCodes).toEqual(["usr-1"]);
+        expect(resourceDetails.additionalDetails.resolvedIndividualIds["usr-1"]).toBe("ind-usr-1");
+    });
+
+    test("checks each cached id against health-individual once per upload", async () => {
+        mockHttp();
+        const resourceDetails = details({ "usr-1": "ind-usr-1" });
+
+        for (let i = 0; i < 3; i++) {
+            await TemplateClass.process(resourceDetails, sheet("usr-1"), {}, {});
+        }
+
+        const individualSearches = jest.mocked(httpRequest).mock.calls.filter(([, body]: any[]) => body?.Individual?.id);
+        expect(individualSearches).toHaveLength(1);
+    });
+
+    test("drops a cached id with no individual profile", async () => {
+        mockHttp();
+
+        await TemplateClass.process(details({ "usr-1": "ghost-id" }), sheet("usr-1"), {}, {});
+
+        expect(hrmsCodes).toEqual(["usr-1"]);
+    });
+
+    test("searches the campaign once for an upload validated register by register", async () => {
+        mockHttp();
+        const resourceDetails = details({ "usr-1": "ind-usr-1" });
+
+        for (let i = 0; i < 3; i++) {
+            await TemplateClass.process(resourceDetails, sheet("usr-1"), {}, {});
+        }
+
+        expect(searchProjectTypeCampaignService).toHaveBeenCalledTimes(1);
     });
 });

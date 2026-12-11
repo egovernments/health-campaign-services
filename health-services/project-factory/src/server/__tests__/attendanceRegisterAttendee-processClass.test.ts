@@ -12,8 +12,16 @@ const mockServerTimezone = { value: "Asia/Kolkata" };
 
 jest.mock('../config', () => ({
     default: {
-        host: { healthIndividualHost: "http://individual/" },
-        paths: { healthIndividualSearch: "health-individual/v1/_search" },
+        host: { healthIndividualHost: "http://individual/", attendanceHost: "http://attendance/" },
+        paths: {
+            healthIndividualSearch: "health-individual/v1/_search",
+            attendanceRegisterSearch: "register/_search",
+            attendanceAttendeeCreate: "attendee/_create",
+            attendanceAttendeeDelete: "attendee/_delete",
+            attendanceAttendeeUpdateTag: "attendee/_updateTag",
+            attendanceStaffCreate: "staff/_create",
+            attendanceStaffDelete: "staff/_delete",
+        },
         user: { individualSearchBatchSize: 50 },
         kafka: { KAFKA_SAVE_SHEET_DATA_TOPIC: 'save-sheet-data', KAFKA_UPDATE_SHEET_DATA_TOPIC: 'update-sheet-data' },
         hrms: { hrmsParallelSearchLimit: 5 },
@@ -72,6 +80,7 @@ import { CampaignDataRow } from "../config/models/campaignDataRow";
 import { CampaignNumber, TenantId } from "../config/models/brandedTypes";
 import { produceModifiedMessages } from "../kafka/Producer";
 import { httpRequest } from "../utils/request";
+import { searchProjectTypeCampaignService } from "../service/campaignManageService";
 import { getRelatedDataWithCampaign } from "../utils/genericUtils";
 import { searchWorkersByIds } from "../utils/workerRegistryUtils";
 
@@ -274,6 +283,35 @@ describe("bulk campaign-date placeholder normalization", () => {
         );
 
         expect(normalized.enrollmentDateEpoch).toBe(enrollmentDateEpoch);
+        expect(normalized.deEnrollmentDateEpoch).toBe(deEnrollmentDateEpoch);
+    });
+
+    test("treats the existing record's own dates as unchanged even outside the campaign defaults", () => {
+        const enrollmentDateEpoch = (TemplateClass as any).parseDate("03/04/2026");
+        const deEnrollmentDateEpoch = (TemplateClass as any).parseDateEndOfDay("20/04/2026");
+        const normalized = (TemplateClass as any).normalizeBulkPrefilledDatesForExisting(
+            true,
+            { id: "att-1", enrollmentDate: (TemplateClass as any).parseDate("03/04/2026"), denrollmentDate: (TemplateClass as any).parseDate("20/04/2026") },
+            enrollmentDateEpoch,
+            deEnrollmentDateEpoch,
+            Date.UTC(2026, 2, 1, 0, 0, 0, 0),
+            Date.UTC(2026, 3, 30, 0, 0, 0, 0)
+        );
+
+        expect(normalized).toEqual({ enrollmentDateEpoch: null, deEnrollmentDateEpoch: null });
+    });
+
+    test("applies a campaign-end de-enrollment when prefill is off, so campaign dates are not passed", () => {
+        const deEnrollmentDateEpoch = (TemplateClass as any).parseDateEndOfDay("10/04/2026");
+        const normalized = (TemplateClass as any).normalizeBulkPrefilledDatesForExisting(
+            true,
+            { id: "att-1", enrollmentDate: (TemplateClass as any).parseDate("03/04/2026"), denrollmentDate: null },
+            null,
+            deEnrollmentDateEpoch,
+            null,
+            null
+        );
+
         expect(normalized.deEnrollmentDateEpoch).toBe(deEnrollmentDateEpoch);
     });
 
@@ -967,5 +1005,183 @@ describe("toOutputRow", () => {
 
         // 20:00 UTC on the 12th is 01:30 on the 13th in Kolkata
         expect(row[DEENROLLMENT_COLUMN]).toBe("13/08/2026");
+    });
+});
+
+describe("resolveUsernamesToIndividualIds", () => {
+    const resolver = TemplateClass as unknown as {
+        resolveUsernamesToIndividualIds: (
+            resourceDetails: Record<string, unknown>,
+            usernameToRows: Map<string, Array<{ row: Record<string, unknown>; sheetName: string }>>,
+            campaignNumber: string,
+            tenantId: string,
+            requestInfo: Record<string, unknown>
+        ) => Promise<Map<string, string>>;
+    };
+    let hrmsCodes: string[] = [];
+    const profileOwners: Record<string, string> = { "ind-1": "usr-1", "ind-2": "usr-2" };
+
+    const rowsFor =(...userNames: string[]) => new Map(userNames.map((userName) => [
+        userName,
+        [{ row: { UserName: userName }, sheetName: "HCM_REGISTER_WORKER_SHEET" }],
+    ]));
+
+    const details = (cache: Record<string, string>) => ({ additionalDetails: { resolvedIndividualIds: cache } });
+
+    beforeEach(() => {
+        hrmsCodes = [];
+        jest.mocked(httpRequest).mockImplementation(async (_url: unknown, body: any, params: any) => {
+            if (params?.codes) {
+                hrmsCodes.push(params.codes);
+                return { Employees: [{ code: params.codes, user: { uuid: `hrms-${params.codes}` } }] };
+            }
+            if (body?.Individual?.id) {
+                return {
+                    Individual: body.Individual.id
+                        .filter((id: string) => profileOwners[id])
+                        .map((id: string) => ({ id, userDetails: { username: profileOwners[id] } })),
+                };
+            }
+            return {};
+        });
+        jest.mocked(getRelatedDataWithCampaign).mockResolvedValue([]);
+        jest.mocked(searchWorkersByIds).mockResolvedValue([] as any);
+    });
+
+    afterEach(() => jest.clearAllMocks());
+
+    it("uses cached ids and skips HRMS when every username is cached", async () => {
+        const result = await resolver.resolveUsernamesToIndividualIds(
+            details({ "usr-1": "ind-1", "usr-2": "ind-2" }), rowsFor("usr-1", "usr-2"), "CMP-1", "dev.a", {}
+        );
+
+        expect(hrmsCodes).toEqual([]);
+        expect(Object.fromEntries(result)).toEqual({ "usr-1": "ind-1", "usr-2": "ind-2" });
+    });
+
+    it("calls HRMS only for usernames missing from the cache", async () => {
+        const result = await resolver.resolveUsernamesToIndividualIds(
+            details({ "usr-1": "ind-1" }), rowsFor("usr-1", "usr-2"), "CMP-1", "dev.a", {}
+        );
+
+        expect(hrmsCodes).toEqual(["usr-2"]);
+        expect(result.get("usr-2")).toBe("hrms-usr-2");
+    });
+
+    it("skips the campaign user load when nothing is unresolved", async () => {
+        await resolver.resolveUsernamesToIndividualIds(details({ "usr-1": "ind-1" }), rowsFor("usr-1"), "CMP-1", "dev.a", {});
+
+        expect(getRelatedDataWithCampaign).not.toHaveBeenCalled();
+        expect(searchWorkersByIds).not.toHaveBeenCalled();
+    });
+
+    it("drops a cached id that belongs to another user and resolves through HRMS", async () => {
+        const result = await resolver.resolveUsernamesToIndividualIds(
+            details({ "usr-1": "ind-2" }), rowsFor("usr-1"), "CMP-1", "dev.a", {}
+        );
+
+        expect(hrmsCodes).toEqual(["usr-1"]);
+        expect(result.get("usr-1")).toBe("hrms-usr-1");
+    });
+
+    it("drops a cached id with no individual profile", async () => {
+        const result = await resolver.resolveUsernamesToIndividualIds(
+            details({ "usr-1": "ghost-id" }), rowsFor("usr-1"), "CMP-1", "dev.a", {}
+        );
+
+        expect(hrmsCodes).toEqual(["usr-1"]);
+        expect(result.get("usr-1")).toBe("hrms-usr-1");
+    });
+
+    it("ignores cache entries for usernames not in the rows", async () => {
+        const result = await resolver.resolveUsernamesToIndividualIds(
+            details({ "other": "ind-other" }), rowsFor("usr-1"), "CMP-1", "dev.a", {}
+        );
+
+        expect(result.has("other")).toBe(false);
+        expect(hrmsCodes).toEqual(["usr-1"]);
+    });
+});
+
+describe("TemplateClass.process unchanged bulk re-upload", () => {
+    const campaignStart = Date.UTC(2026, 3, 1);
+    const campaignEnd = Date.UTC(2026, 3, 10);
+
+    const run = async (opts: { deEnrollment: string; prefill: boolean; cycleEnd?: number }) => {
+        jest.mocked(searchProjectTypeCampaignService).mockResolvedValue({
+            CampaignDetails: [{
+                campaignNumber: "CMP-1",
+                startDate: campaignStart,
+                endDate: campaignEnd,
+                deliveryRules: opts.cycleEnd ? [{ cycles: [{ startDate: campaignStart, endDate: opts.cycleEnd }] }] : [],
+            }],
+        });
+        jest.mocked(httpRequest).mockImplementation(async (url: any, body: any, params: any) => {
+            if (body?.MdmsCriteria) return { mdms: [{ data: { prefillUnmappedRows: opts.prefill } }] };
+            if (body?.Individual?.id) return { Individual: [{ id: "ind-1", userDetails: { username: "usr-1" } }] };
+            if (params?.serviceCode) {
+                return {
+                    attendanceRegister: [{
+                        id: "reg-uuid-1",
+                        serviceCode: params.serviceCode,
+                        startDate: campaignStart,
+                        endDate: Date.UTC(2026, 3, 30),
+                        attendees: [{ id: "att-1", individualId: "ind-1", tag: "TEAM-1", enrollmentDate: Date.UTC(2026, 3, 5), denrollmentDate: null }],
+                        staff: [],
+                    }],
+                };
+            }
+            return {};
+        });
+        const resourceDetails = {
+            tenantId: "bednet",
+            campaignId: "cmp-id-1",
+            type: "attendanceRegisterUserBulkMapping",
+            requestInfo: {},
+            additionalDetails: { skipPreValidation: true, resolvedIndividualIds: { "usr-1": "ind-1" } },
+        };
+        const sheets = {
+            HCM_REGISTER_WORKER_SHEET: [{
+                "!row#number!": 3,
+                HCM_ATTENDANCE_REGISTER_ID: "REG-001",
+                UserName: "usr-1",
+                HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE: "05/04/2026",
+                HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE: opts.deEnrollment,
+                HCM_ATTENDANCE_ATTENDEE_TEAM_CODE: "TEAM-1",
+            }],
+            HCM_REGISTER_MARKER_SHEET: [],
+            HCM_REGISTER_APPROVER_SHEET: [],
+        };
+        const running = TemplateClass.process(resourceDetails, sheets, {}, {});
+        await jest.runAllTimersAsync();
+        await running;
+        return jest.mocked(httpRequest).mock.calls.filter(([url]) => String(url).endsWith("attendee/_delete"));
+    };
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        jest.useFakeTimers();
+        (TemplateClass as any).tzFormatter = null;
+        mockServerTimezone.value = "Asia/Kolkata";
+    });
+
+    afterEach(() => jest.useRealTimers());
+
+    it("does not de-enroll an active attendee whose row shows the cycle end the download prefilled", async () => {
+        const deletes = await run({ deEnrollment: "08/04/2026", prefill: true, cycleEnd: Date.UTC(2026, 3, 8) });
+
+        expect(deletes).toHaveLength(0);
+    });
+
+    it("does not de-enroll an active attendee whose row shows the prefilled campaign end", async () => {
+        const deletes = await run({ deEnrollment: "10/04/2026", prefill: true });
+
+        expect(deletes).toHaveLength(0);
+    });
+
+    it("de-enrolls on the campaign end date when prefill is off, because the date was typed", async () => {
+        const deletes = await run({ deEnrollment: "10/04/2026", prefill: false });
+
+        expect(deletes).toHaveLength(1);
     });
 });

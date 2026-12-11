@@ -17,6 +17,7 @@ import config from "../config";
 import { getRelatedDataWithCampaign } from "../utils/genericUtils";
 import { decrypt } from "../utils/cryptUtils";
 import { searchWorkersByIds } from "../utils/workerRegistryUtils";
+import { fetchIndividualProfilesForUpload, mergeResolvedIndividualIdObjects, resolveCampaignDefaultSheetDates, resolvePrefillForUpload, uploadMemoKey } from "../utils/attendanceRegisterUserBulkMappingUtils";
 
 const WORKER_SHEET = attendanceSheetNames.WORKER;
 const MARKER_SHEET = attendanceSheetNames.MARKER;
@@ -34,6 +35,14 @@ const SLASH_DATE_REGEX = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 // Excel serial date conversion constants
 const EXCEL_EPOCH_MS = Date.UTC(1899, 11, 30); // Excel epoch: Dec 30, 1899
 const MS_PER_DAY = 86_400_000;
+
+interface CampaignUserLookup {
+    byWorkerId: Map<string, string>;
+    byUserName: Map<string, string>;
+}
+
+const campaignUserLookupByUpload = new WeakMap<object, Promise<CampaignUserLookup>>();
+const campaignByUpload = new WeakMap<object, Promise<any>>();
 const EXCEL_SERIAL_THRESHOLD = 100_000_000; // Below = Excel serial, above = epoch ms
 const ISO_DATE_PREFIX_REGEX = /^\d{4}-\d{2}-\d{2}/; // Matches YYYY-MM-DD start
 const WORKER_ID_COLUMN = "HCM_ADMIN_CONSOLE_USER_WORKER_ID";
@@ -79,15 +88,15 @@ export class TemplateClass {
         }
 
         // Fetch campaign details to get campaignNumber for register ownership validation
-        const campaignResponse = await searchProjectTypeCampaignService({
-            tenantId,
-            ids: [resourceDetails?.campaignId],
-        });
-        const campaign = campaignResponse?.CampaignDetails?.[0];
+        const campaign = await this.getCampaign(resourceDetails, tenantId);
         const campaignNumber = campaign?.campaignNumber;
         const campaignStartDate = this.toEpochOrNull(campaign?.startDate);
         const campaignEndDate = this.toEpochOrNull(campaign?.endDate);
         const isBulkMappingFlow = this.isBulkMappingResourceType(resourceDetails?.type);
+        const prefill = isBulkMappingFlow ? await resolvePrefillForUpload(resourceDetails, tenantId, resourceDetails?.requestInfo) : true;
+        const campaignDefaults = isBulkMappingFlow ? resolveCampaignDefaultSheetDates(campaign) : null;
+        const defaultStartDate = campaignDefaults ? this.parseDate(campaignDefaults.start) : campaignStartDate;
+        const defaultEndDate = campaignDefaults ? this.parseDate(campaignDefaults.end) : campaignEndDate;
         const campaignStartParts = campaignStartDate !== null ? this.epochToDatePartsInTz(campaignStartDate) : null;
         const campaignEndParts = campaignEndDate !== null ? this.epochToDatePartsInTz(campaignEndDate) : null;
         logger.info(`Attendee validation context — campaignNumber=${campaignNumber}, registerId=${registerId}, totalRows=${allRows.length}`);
@@ -128,8 +137,20 @@ export class TemplateClass {
         }
 
         const usernames = this.collectUniqueUsernames(allRows);
-        const { usernameToIndividualId, usernameToRoles } = await this.resolveIndividualIds(usernames, tenantId, resourceDetails?.requestInfo);
+        const usernameToIndividualId = new Map<string, string>();
+        this.mergeResolvedIndividualIdsFromCache(resourceDetails, usernameToIndividualId, new Set(usernames));
+        await this.dropUnverifiedCachedIds(resourceDetails, usernameToIndividualId, tenantId, resourceDetails?.requestInfo);
+        const hrmsResult = await this.resolveIndividualIds(
+            usernames.filter((username) => !usernameToIndividualId.has(username)),
+            tenantId,
+            resourceDetails?.requestInfo
+        );
+        const usernameToRoles = hrmsResult.usernameToRoles;
+        for (const [username, individualId] of hrmsResult.usernameToIndividualId) {
+            usernameToIndividualId.set(username, individualId);
+        }
         await this.resolveIndividualIdsFromCampaignUsers(
+            resourceDetails,
             allRows,
             usernameToIndividualId,
             campaignNumber,
@@ -141,7 +162,6 @@ export class TemplateClass {
             tenantId,
             resourceDetails?.requestInfo
         );
-        this.mergeResolvedIndividualIdsFromCache(resourceDetails, usernameToIndividualId);
         await this.resolveMissingIndividualIdsFromRowCandidates(
             allRows,
             usernameToIndividualId,
@@ -163,6 +183,18 @@ export class TemplateClass {
                 : Promise.resolve(new Map<string, any[]>()),
         ]);
         const staffEnrollmentsMap = new Map<string, any[]>([...ownerStaffMap, ...approverStaffMap]);
+        if (multiRegisterAllowedRoles.size > 0 && registerUuid) {
+            await this.resolveRolesForCrossRegisterUsers(
+                allRows,
+                usernameToIndividualId,
+                usernameToRoles,
+                attendeeEnrollmentsMap,
+                staffEnrollmentsMap,
+                registerUuid,
+                tenantId,
+                resourceDetails?.requestInfo
+            );
+        }
 
         for (const { row, sheetName } of allRows) {
             const rowRegisterId = row[attendanceColumnKeys.REGISTER_ID];
@@ -178,14 +210,21 @@ export class TemplateClass {
             const hasDeEnrollmentDateInput = deEnrollmentDateRaw !== null && deEnrollmentDateRaw !== undefined && deEnrollmentDateRaw !== "";
             const parsedEnrollmentDate = hasEnrollmentDateInput ? this.parseDate(enrollmentDateRaw) : null;
             const parsedDeEnrollmentDate = hasDeEnrollmentDateInput ? this.parseDate(deEnrollmentDateRaw) : null;
-            const isCampaignStartPrefill = this.isCampaignDefaultDate(parsedEnrollmentDate, campaignStartDate);
-            const isCampaignEndPrefill = this.isCampaignDefaultDate(parsedDeEnrollmentDate, campaignEndDate);
+            const isCampaignStartPrefill = prefill && this.isCampaignDefaultDate(parsedEnrollmentDate, defaultStartDate);
+            const isCampaignEndPrefill = prefill && this.isCampaignDefaultDate(parsedDeEnrollmentDate, defaultEndDate);
+            const rowUsername = this.getCellAsString(row[attendanceColumnKeys.USERNAME]);
+            const rowIndividualId = rowUsername ? usernameToIndividualId.get(rowUsername) : undefined;
+            const storedRecord = isBulkMappingFlow && rowIndividualId
+                ? this.findExistingRecord(sheetName, rowIndividualId, registerUuid, attendeeEnrollmentsMap, staffEnrollmentsMap)
+                : null;
+            const isStoredEnrollment = this.isStoredDate(parsedEnrollmentDate, storedRecord?.enrollmentDate);
+            const isStoredDeEnrollment = this.isStoredDate(parsedDeEnrollmentDate, storedRecord?.denrollmentDate);
 
             if (hasEnrollmentDateInput) {
                 if (parsedEnrollmentDate === null) {
                     logger.debug(`Row ${row["!row#number!"]}: invalid enrollment date format — raw='${enrollmentDateRaw}', type=${typeof enrollmentDateRaw}`);
                     this.addError(row, attendanceErrorKeys.INVALID_DATE_FORMAT, localizationMap);
-                } else if (!(isBulkMappingFlow && isCampaignStartPrefill)) {
+                } else if (!(isBulkMappingFlow && isCampaignStartPrefill) && !isStoredEnrollment) {
                     const parsedParts = this.epochToDatePartsInTz(parsedEnrollmentDate);
                     if (this.isDateOutsideRange(parsedParts, campaignStartParts, campaignEndParts)) {
                         logger.debug(
@@ -211,7 +250,7 @@ export class TemplateClass {
                 if (parsedDeEnrollmentDate === null) {
                     logger.debug(`Row ${row["!row#number!"]}: invalid de-enrollment date format — raw='${deEnrollmentDateRaw}', type=${typeof deEnrollmentDateRaw}`);
                     this.addError(row, attendanceErrorKeys.INVALID_DATE_FORMAT, localizationMap);
-                } else if (!(isBulkMappingFlow && isCampaignEndPrefill)) {
+                } else if (!(isBulkMappingFlow && isCampaignEndPrefill) && !isStoredDeEnrollment) {
                     const deEnrollParts = this.epochToDatePartsInTz(parsedDeEnrollmentDate);
                     if (this.isDateOutsideRange(deEnrollParts, campaignStartParts, campaignEndParts)) {
                         logger.debug(
@@ -230,12 +269,22 @@ export class TemplateClass {
                         );
                         this.addError(row, attendanceErrorKeys.DATE_OUT_OF_RANGE, localizationMap);
                     }
-                    // De-enrollment date must not be before enrollment date
-                    if (parsedEnrollmentDate !== null && parsedDeEnrollmentDate < parsedEnrollmentDate) {
-                        logger.debug(`Row ${row["!row#number!"]}: de-enrollment date (${parsedDeEnrollmentDate}) before enrollment date (${parsedEnrollmentDate}), registerId=${registerId}`);
-                        this.addError(row, attendanceErrorKeys.DEENROLLMENT_BEFORE_ENROLLMENT, localizationMap);
-                    }
                 }
+            }
+
+            const storedEnrollmentDate = this.toEpochOrNull(storedRecord?.enrollmentDate);
+            const sheetEnrollmentDate = storedRecord && isCampaignStartPrefill ? null : parsedEnrollmentDate;
+            const effectiveEnrollmentDate = Math.max(storedEnrollmentDate ?? -Infinity, sheetEnrollmentDate ?? -Infinity);
+            if (
+                Number.isFinite(effectiveEnrollmentDate)
+                && parsedDeEnrollmentDate !== null
+                && parsedDeEnrollmentDate < effectiveEnrollmentDate
+                && !this.isStoredDate(parsedDeEnrollmentDate, effectiveEnrollmentDate)
+                && !(isBulkMappingFlow && isCampaignEndPrefill)
+                && !(isStoredEnrollment && isStoredDeEnrollment)
+            ) {
+                logger.debug(`Row ${row["!row#number!"]}: de-enrollment date (${parsedDeEnrollmentDate}) before enrollment date (${effectiveEnrollmentDate}), registerId=${registerId}`);
+                this.addError(row, attendanceErrorKeys.DEENROLLMENT_BEFORE_ENROLLMENT, localizationMap);
             }
 
             // Truth-table business validation — skip if row already has structural errors
@@ -255,18 +304,11 @@ export class TemplateClass {
             // Look up existing record in current register and check for active enrollment in other registers.
             // The sheet stores serviceCode in HCM_ATTENDANCE_REGISTER_ID, but attendance API returns
             // entry.registerId as the register UUID — use registerUuid for correct matching.
-            let existing: any = null;
-            let activeInOtherRegister: any = null;
-            if (isWorkerSheet) {
-                const allEntries: any[] = attendeeEnrollmentsMap.get(individualId) || [];
-                existing = registerUuid ? allEntries.find((e: any) => e.registerId === registerUuid) || null : null;
-                activeInOtherRegister = registerUuid ? allEntries.find((e: any) => e.registerId !== registerUuid && !e.denrollmentDate) || null : null;
-            } else {
-                const staffType = sheetName === MARKER_SHEET ? attendanceStaffTypes.OWNER : attendanceStaffTypes.APPROVER;
-                const allStaffEntries: any[] = staffEnrollmentsMap.get(`${individualId}_${staffType}`) || [];
-                existing = registerUuid ? allStaffEntries.find((e: any) => e.registerId === registerUuid) || null : null;
-                activeInOtherRegister = registerUuid ? allStaffEntries.find((e: any) => e.registerId !== registerUuid && !e.denrollmentDate) || null : null;
-            }
+            const existing: any = this.findExistingRecord(sheetName, individualId, registerUuid, attendeeEnrollmentsMap, staffEnrollmentsMap);
+            const activeInOtherRegister: any = registerUuid
+                ? this.enrollmentEntries(sheetName, individualId, attendeeEnrollmentsMap, staffEnrollmentsMap)
+                    .find((e: any) => e.registerId !== registerUuid && !e.denrollmentDate) || null
+                : null;
 
             if (isBulkMappingFlow && existing) {
                 if (isCampaignStartPrefill) {
@@ -318,7 +360,10 @@ export class TemplateClass {
 
         // Cache resolved data for process class reuse
         if (!resourceDetails.additionalDetails) resourceDetails.additionalDetails = {};
-        resourceDetails.additionalDetails[attendanceCacheKeys.RESOLVED_INDIVIDUAL_IDS] = Object.fromEntries(usernameToIndividualId);
+        resourceDetails.additionalDetails[attendanceCacheKeys.RESOLVED_INDIVIDUAL_IDS] = mergeResolvedIndividualIdObjects(
+            resourceDetails.additionalDetails[attendanceCacheKeys.RESOLVED_INDIVIDUAL_IDS],
+            Object.fromEntries(usernameToIndividualId)
+        );
 
         return this.buildSheetMap(SHEET_NAMES, wholeSheetData, localizationMap);
     }
@@ -464,6 +509,94 @@ export class TemplateClass {
         return { usernameToIndividualId, usernameToRoles };
     }
 
+    private static findExistingRecord(
+        sheetName: string,
+        individualId: string,
+        registerUuid: string | null,
+        attendeeEnrollmentsMap: Map<string, any[]>,
+        staffEnrollmentsMap: Map<string, any[]>
+    ): any {
+        if (!registerUuid) return null;
+        return this.enrollmentEntries(sheetName, individualId, attendeeEnrollmentsMap, staffEnrollmentsMap)
+            .find((e: any) => e.registerId === registerUuid) || null;
+    }
+
+    private static enrollmentEntries(
+        sheetName: string,
+        individualId: string,
+        attendeeEnrollmentsMap: Map<string, any[]>,
+        staffEnrollmentsMap: Map<string, any[]>
+    ): any[] {
+        if (sheetName === WORKER_SHEET) return attendeeEnrollmentsMap.get(individualId) || [];
+        const staffType = sheetName === MARKER_SHEET ? attendanceStaffTypes.OWNER : attendanceStaffTypes.APPROVER;
+        return staffEnrollmentsMap.get(`${individualId}_${staffType}`) || [];
+    }
+
+    private static isStoredDate(parsedEpoch: number | null, storedEpoch: unknown): boolean {
+        if (parsedEpoch === null || storedEpoch === null || storedEpoch === undefined || storedEpoch === "") return false;
+        const stored = Number(storedEpoch);
+        return Number.isFinite(stored) && this.sameDateInTz(parsedEpoch, stored);
+    }
+
+    private static async dropUnverifiedCachedIds(
+        resourceDetails: any,
+        usernameToIndividualId: Map<string, string>,
+        tenantId: string,
+        requestInfo?: RequestInfo
+    ): Promise<void> {
+        if (!usernameToIndividualId.size) return;
+        const profiles = await fetchIndividualProfilesForUpload(
+            resourceDetails,
+            tenantId.split(".")[0],
+            [...new Set(usernameToIndividualId.values())],
+            requestInfo
+        );
+        for (const [username, individualId] of usernameToIndividualId) {
+            if (profiles.get(individualId)?.username !== username) usernameToIndividualId.delete(username);
+        }
+    }
+
+    private static async resolveRolesForCrossRegisterUsers(
+        allRows: Array<{ row: any; sheetName: string }>,
+        usernameToIndividualId: Map<string, string>,
+        usernameToRoles: Map<string, string[]>,
+        attendeeEnrollmentsMap: Map<string, any[]>,
+        staffEnrollmentsMap: Map<string, any[]>,
+        registerUuid: string,
+        tenantId: string,
+        requestInfo?: RequestInfo
+    ): Promise<void> {
+        const needRoles = new Set<string>();
+        for (const { row, sheetName } of allRows) {
+            const username = this.getCellAsString(row?.[attendanceColumnKeys.USERNAME]);
+            if (!username || usernameToRoles.has(username)) continue;
+            const individualId = usernameToIndividualId.get(username);
+            if (!individualId) continue;
+            const entries = this.enrollmentEntries(sheetName, individualId, attendeeEnrollmentsMap, staffEnrollmentsMap);
+            const inThisRegister = entries.some((e: any) => e.registerId === registerUuid);
+            const activeElsewhere = entries.some((e: any) => e.registerId !== registerUuid && !e.denrollmentDate);
+            if (activeElsewhere && !inThisRegister) needRoles.add(username);
+        }
+        if (!needRoles.size) return;
+        const { usernameToRoles: fetchedRoles } = await this.resolveIndividualIds([...needRoles], tenantId, requestInfo);
+        for (const [username, roles] of fetchedRoles) {
+            usernameToRoles.set(username, roles);
+        }
+    }
+
+    private static getCampaign(resourceDetails: any, tenantId: string): Promise<any> {
+        const load = (): Promise<any> => searchProjectTypeCampaignService({ tenantId, ids: [resourceDetails?.campaignId] })
+            .then((response: any) => response?.CampaignDetails?.[0]);
+        const key = uploadMemoKey(resourceDetails);
+        if (!key) return load();
+        const cached = campaignByUpload.get(key);
+        if (cached) return cached;
+        const loading = load();
+        campaignByUpload.set(key, loading);
+        loading.catch(() => campaignByUpload.delete(key));
+        return loading;
+    }
+
     private static decryptSafe(value: string): string {
         const raw = this.getCellAsString(value);
         if (!raw) return "";
@@ -475,17 +608,59 @@ export class TemplateClass {
     }
 
     private static async resolveIndividualIdsFromCampaignUsers(
+        resourceDetails: any,
         allRows: Array<{ row: any; sheetName: string }>,
         usernameToIndividualId: Map<string, string>,
         campaignNumber: string,
         tenantId: string
     ): Promise<void> {
         if (!campaignNumber) return;
-        const userRows = await getRelatedDataWithCampaign("user", campaignNumber, tenantId, dataRowStatuses.completed);
-        if (!Array.isArray(userRows) || userRows.length === 0) return;
+        const unresolvedRows = allRows.filter(({ row }) => {
+            const username = this.getCellAsString(row?.[attendanceColumnKeys.USERNAME]);
+            return Boolean(username) && !usernameToIndividualId.has(username);
+        });
+        if (!unresolvedRows.length) return;
 
+        const { byWorkerId, byUserName } = await this.getCampaignUserLookup(resourceDetails, campaignNumber, tenantId);
+
+        let resolvedFromCampaignUserRows = 0;
+        for (const { row } of unresolvedRows) {
+            const username = this.getCellAsString(row?.[attendanceColumnKeys.USERNAME]);
+            if (usernameToIndividualId.has(username)) continue;
+            const workerId = this.getCellAsString(row?.[WORKER_ID_COLUMN]);
+            const resolved = byWorkerId.get(workerId) || byUserName.get(username);
+            if (!resolved) continue;
+            usernameToIndividualId.set(username, resolved);
+            resolvedFromCampaignUserRows++;
+        }
+
+        if (resolvedFromCampaignUserRows > 0) {
+            logger.info(`Validation resolved ${resolvedFromCampaignUserRows} username(s) via campaign user data`);
+        }
+    }
+
+    private static getCampaignUserLookup(
+        resourceDetails: any,
+        campaignNumber: string,
+        tenantId: string
+    ): Promise<CampaignUserLookup> {
+        const key = uploadMemoKey(resourceDetails);
+        if (!key) {
+            return this.loadCampaignUserLookup(campaignNumber, tenantId);
+        }
+        const cached = campaignUserLookupByUpload.get(key);
+        if (cached) return cached;
+        const loading = this.loadCampaignUserLookup(campaignNumber, tenantId);
+        campaignUserLookupByUpload.set(key, loading);
+        loading.catch(() => campaignUserLookupByUpload.delete(key));
+        return loading;
+    }
+
+    private static async loadCampaignUserLookup(campaignNumber: string, tenantId: string): Promise<CampaignUserLookup> {
         const byWorkerId = new Map<string, string>();
         const byUserName = new Map<string, string>();
+        const userRows = await getRelatedDataWithCampaign("user", campaignNumber, tenantId, dataRowStatuses.completed);
+        if (!Array.isArray(userRows)) return { byWorkerId, byUserName };
 
         for (const userRow of userRows as any[]) {
             if (userRow?.isDeleted) continue;
@@ -497,21 +672,7 @@ export class TemplateClass {
             const userName = this.decryptSafe(this.getCellAsString(data["UserName"]));
             if (userName && !byUserName.has(userName)) byUserName.set(userName, uuid);
         }
-
-        let resolvedFromCampaignUserRows = 0;
-        for (const { row } of allRows) {
-            const username = this.getCellAsString(row?.[attendanceColumnKeys.USERNAME]);
-            if (!username || usernameToIndividualId.has(username)) continue;
-            const workerId = this.getCellAsString(row?.[WORKER_ID_COLUMN]);
-            const resolved = byWorkerId.get(workerId) || byUserName.get(username);
-            if (!resolved) continue;
-            usernameToIndividualId.set(username, resolved);
-            resolvedFromCampaignUserRows++;
-        }
-
-        if (resolvedFromCampaignUserRows > 0) {
-            logger.info(`Validation resolved ${resolvedFromCampaignUserRows} username(s) via campaign user data`);
-        }
+        return { byWorkerId, byUserName };
     }
 
     private static async resolveIndividualIdsFromWorkerRegistry(
@@ -677,7 +838,8 @@ export class TemplateClass {
 
     private static mergeResolvedIndividualIdsFromCache(
         resourceDetails: any,
-        usernameToIndividualId: Map<string, string>
+        usernameToIndividualId: Map<string, string>,
+        rowUsernames: Set<string>
     ): void {
         const cached = resourceDetails?.additionalDetails?.[attendanceCacheKeys.RESOLVED_INDIVIDUAL_IDS];
         if (!cached || typeof cached !== "object") return;
@@ -686,6 +848,7 @@ export class TemplateClass {
             const normalizedUsername = this.getCellAsString(username);
             const normalizedIndividualId = this.getCellAsString(individualId);
             if (!normalizedUsername || !normalizedIndividualId) continue;
+            if (!rowUsernames.has(normalizedUsername)) continue;
             if (!usernameToIndividualId.has(normalizedUsername)) {
                 usernameToIndividualId.set(normalizedUsername, normalizedIndividualId);
             }

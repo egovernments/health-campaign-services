@@ -5,8 +5,12 @@ import { SheetMap } from "../models/SheetMap";
 import { getLocalizedName } from "./campaignUtils";
 import { logger } from "./logger";
 import { httpRequest } from "./request";
+import { searchMDMSDataViaV2Api } from "../api/coreApis";
+import { formatEpochAsSheetDate } from "./attendanceIdentityUtils";
 
 const INDIVIDUAL_SEARCH_BATCH_SIZE = 100;
+const BULK_MAPPING_CONFIG_SCHEMA_CODE = "HCM-ADMIN-CONSOLE.attendanceBulkMappingConfig";
+const BULK_MAPPING_CONFIG_ID = "attendanceRegisterUserBulkMapping";
 const FALLBACK_INDIVIDUAL_SEARCH_PATH = "individual/v1/_search";
 
 const ALL_ATTENDANCE_SHEETS = [
@@ -121,10 +125,75 @@ export function collectBulkWorkerIds(rowsBySheetName: RowsBySheetName): string[]
     return ids;
 }
 
-export async function fetchIndividualProfilesById(
+const profilesByUpload = new WeakMap<object, { known: Map<string, IndividualProfile>; asked: Set<string> }>();
+
+export async function resolvePrefillUnmappedRows(tenantId: string, requestInfo?: RequestInfo): Promise<boolean> {
+    try {
+        const response = await searchMDMSDataViaV2Api({
+            tenantId,
+            schemaCode: BULK_MAPPING_CONFIG_SCHEMA_CODE,
+            uniqueIdentifiers: [BULK_MAPPING_CONFIG_ID]
+        } as any, false, requestInfo);
+        const value = response?.mdms?.[0]?.data?.prefillUnmappedRows;
+        const resolved = typeof value === "boolean" ? value : true;
+        logger.info(`Bulk mapping prefillUnmappedRows=${resolved} (tenant=${tenantId}, configured=${String(value)})`);
+        return resolved;
+    } catch (error: any) {
+        logger.warn(`Bulk mapping config lookup failed for tenant ${tenantId}, defaulting prefillUnmappedRows=true: ${error?.message}`);
+        return true;
+    }
+}
+
+const prefillByUpload = new WeakMap<object, Promise<boolean>>();
+
+export function resolvePrefillForUpload(upload: unknown, tenantId: string, requestInfo?: RequestInfo): Promise<boolean> {
+    const key = uploadMemoKey(upload);
+    if (!key) return resolvePrefillUnmappedRows(tenantId, requestInfo);
+    let loading = prefillByUpload.get(key);
+    if (!loading) {
+        loading = resolvePrefillUnmappedRows(tenantId, requestInfo);
+        prefillByUpload.set(key, loading);
+    }
+    return loading;
+}
+
+export function uploadMemoKey(upload: unknown): object | null {
+    if (!upload || typeof upload !== "object") return null;
+    const additionalDetails = (upload as { additionalDetails?: unknown }).additionalDetails;
+    return additionalDetails && typeof additionalDetails === "object" ? additionalDetails : upload;
+}
+
+/** Bulk upload, per-register validation and processing all check the same ids; each is fetched once per upload. */
+export async function fetchIndividualProfilesForUpload(
+    upload: unknown,
     tenantId: string,
     individualIds: string[],
     requestInfo?: RequestInfo
+): Promise<Map<string, IndividualProfile>> {
+    const key = uploadMemoKey(upload);
+    if (!key) {
+        return fetchIndividualProfilesById(tenantId, individualIds, requestInfo);
+    }
+    let memo = profilesByUpload.get(key);
+    if (!memo) {
+        memo = { known: new Map<string, IndividualProfile>(), asked: new Set<string>() };
+        profilesByUpload.set(key, memo);
+    }
+    const { known, asked } = memo;
+    const missing = Array.from(new Set(individualIds.map((id) => cellAsString(id)).filter((id) => id && !asked.has(id))));
+    if (missing.length) {
+        for (const [id, profile] of await fetchIndividualProfilesById(tenantId, missing, requestInfo, asked)) {
+            known.set(id, profile);
+        }
+    }
+    return known;
+}
+
+export async function fetchIndividualProfilesById(
+    tenantId: string,
+    individualIds: string[],
+    requestInfo?: RequestInfo,
+    answered?: Set<string>
 ): Promise<Map<string, IndividualProfile>> {
     const profiles = new Map<string, IndividualProfile>();
     if (individualIds.length === 0) return profiles;
@@ -144,11 +213,14 @@ export async function fetchIndividualProfilesById(
 
         const primary = await httpRequest(primaryUrl, payload, params, "post", "", undefined, false, false, true);
         let individuals = Array.isArray(primary?.Individual) ? primary.Individual : [];
+        let gotResponse = Array.isArray(primary?.Individual);
 
         if (individuals.length === 0 && useFallbackProbe) {
             const fallback = await httpRequest(fallbackUrl, payload, params, "post", "", undefined, false, false, true);
             individuals = Array.isArray(fallback?.Individual) ? fallback.Individual : [];
+            gotResponse = gotResponse || Array.isArray(fallback?.Individual);
         }
+        if (gotResponse) batch.forEach((id) => answered?.add(id));
 
         for (const individual of individuals) {
             const individualId = cellAsString(individual?.id);
@@ -369,4 +441,162 @@ export function mergeResolvedIndividualIdObjects(
         merged[normalizedUsername] = normalizedIndividualId;
     }
     return merged;
+}
+
+const DASH_DATE_REGEX = /^(\d{2})-(\d{2})-(\d{4})$/;
+const SLASH_DATE_REGEX = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+function asRecord(value: unknown): Record<string, any> | null {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    return value as Record<string, any>;
+}
+
+function formatEpochIfPresent(value: unknown): string {
+    const epoch = parseDateValueToEpoch(value);
+    return epoch === null ? "" : formatEpochAsSheetDate(epoch);
+}
+
+/** The download's campaign default dates; validation and processing must recognise the same values. */
+export function resolveCampaignDefaultSheetDates(campaign: unknown): { start: string; end: string } {
+    return { start: resolveCampaignStartDate(campaign), end: resolveCampaignEndDate(campaign) };
+}
+
+export function parseDateValueToEpoch(value: unknown): number | null {
+    if (value === null || value === undefined || value === "") return null;
+
+    const asNumber = Number(value);
+    if (Number.isFinite(asNumber)) {
+        return asNumber;
+    }
+
+    const raw = cellAsString(value);
+    if (!raw) return null;
+
+    const dashDate = DASH_DATE_REGEX.exec(raw);
+    if (dashDate) {
+        const day = Number(dashDate[1]);
+        const month = Number(dashDate[2]);
+        const year = Number(dashDate[3]);
+        return Date.UTC(year, month - 1, day);
+    }
+
+    const slashDate = SLASH_DATE_REGEX.exec(raw);
+    if (slashDate) {
+        const day = Number(slashDate[1]);
+        const month = Number(slashDate[2]);
+        const year = Number(slashDate[3]);
+        return Date.UTC(year, month - 1, day);
+    }
+
+    const parsedEpoch = Date.parse(raw);
+    if (Number.isFinite(parsedEpoch)) {
+        return parsedEpoch;
+    }
+    return null;
+}
+
+function resolveCampaignStartDate(campaign: any): string {
+    const createdEpoch = parseDateValueToEpoch(
+        firstNonBlank(
+            cellAsString(campaign?.auditDetails?.createdTime),
+            cellAsString(campaign?.createdTime)
+        )
+    );
+    const createdDate = createdEpoch !== null ? formatEpochAsSheetDate(createdEpoch) : "";
+
+    const cycleStartEpoch = resolveCampaignDateEpochFromCycles(campaign, "startDate", "min");
+    if (cycleStartEpoch !== null) {
+        const adjustedCycleStartEpoch = adjustCampaignStartEpochForDateBoundary(cycleStartEpoch, createdEpoch);
+        return formatEpochAsSheetDate(adjustedCycleStartEpoch);
+    }
+
+    const fromAdditionalDetailsEpoch = parseDateValueToEpoch(asRecord(campaign?.additionalDetails)?.startDate);
+    const fromAdditionalDetails = fromAdditionalDetailsEpoch !== null
+        ? formatEpochAsSheetDate(fromAdditionalDetailsEpoch)
+        : "";
+    const fromTopLevelEpoch = parseDateValueToEpoch(campaign?.startDate);
+    const fromTopLevel = fromTopLevelEpoch !== null ? formatEpochAsSheetDate(fromTopLevelEpoch) : "";
+
+    if (fromTopLevel && createdDate && fromTopLevel === createdDate) {
+        if (fromAdditionalDetails && fromAdditionalDetails !== createdDate) {
+            return fromAdditionalDetails;
+        }
+        if (fromTopLevelEpoch !== null) {
+            const adjustedTopLevelEpoch = adjustCampaignStartEpochForDateBoundary(
+                fromTopLevelEpoch,
+                createdEpoch
+            );
+            const adjustedTopLevelDate = formatEpochAsSheetDate(adjustedTopLevelEpoch);
+            if (adjustedTopLevelDate && adjustedTopLevelDate !== createdDate) {
+                return adjustedTopLevelDate;
+            }
+        }
+        logger.warn(
+            `Campaign startDate matches createdTime (${createdDate}); ignoring as enrollment prefill source for bulk template`
+        );
+        return "";
+    }
+
+    const selectedEpoch = fromTopLevelEpoch ?? fromAdditionalDetailsEpoch;
+    if (selectedEpoch === null) return "";
+
+    const adjustedSelectedEpoch = adjustCampaignStartEpochForDateBoundary(selectedEpoch, createdEpoch);
+    return formatEpochAsSheetDate(adjustedSelectedEpoch);
+}
+
+function resolveCampaignEndDate(campaign: any): string {
+    const fromCycles = resolveCampaignDateFromCycles(campaign, "endDate", "max");
+    if (fromCycles) return fromCycles;
+    return firstNonBlank(
+        formatEpochIfPresent(campaign?.endDate),
+        formatEpochIfPresent(asRecord(campaign?.additionalDetails)?.endDate)
+    );
+}
+
+function resolveCampaignDateFromCycles(
+    campaign: any,
+    key: "startDate" | "endDate",
+    selection: "min" | "max"
+): string {
+    const selectedEpoch = resolveCampaignDateEpochFromCycles(campaign, key, selection);
+    if (selectedEpoch === null) return "";
+    return formatEpochAsSheetDate(selectedEpoch);
+}
+
+function resolveCampaignDateEpochFromCycles(
+    campaign: any,
+    key: "startDate" | "endDate",
+    selection: "min" | "max"
+): number | null {
+    const deliveryRules = Array.isArray(campaign?.deliveryRules) ? campaign.deliveryRules : [];
+    const cycleEpochs: number[] = [];
+    for (const rule of deliveryRules) {
+        const cycles = Array.isArray(rule?.cycles) ? rule.cycles : [];
+        for (const cycle of cycles) {
+            const epoch = parseDateValueToEpoch(cycle?.[key]);
+            if (epoch !== null) cycleEpochs.push(epoch);
+        }
+    }
+    if (!cycleEpochs.length) return null;
+    return selection === "min"
+        ? Math.min(...cycleEpochs)
+        : Math.max(...cycleEpochs);
+}
+
+function adjustCampaignStartEpochForDateBoundary(startEpoch: number, createdEpoch: number | null): number {
+    if (createdEpoch === null) return startEpoch;
+
+    const startDate = formatEpochAsSheetDate(startEpoch);
+    const createdDate = formatEpochAsSheetDate(createdEpoch);
+    if (!startDate || !createdDate || startDate !== createdDate) return startEpoch;
+    if (startEpoch <= createdEpoch) return startEpoch;
+    if ((startEpoch - createdEpoch) > ONE_DAY_MS) return startEpoch;
+
+    const adjustedStartEpoch = startEpoch + ONE_DAY_MS;
+    logger.info(
+        "ENROLL-DEBUG adjusted campaign start epoch by +1 day to preserve date-only boundary "
+        + `(startEpoch=${startEpoch}, createdEpoch=${createdEpoch})`
+    );
+    return adjustedStartEpoch;
 }

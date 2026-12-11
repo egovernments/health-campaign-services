@@ -3,20 +3,19 @@ import { attendanceColumnKeys, attendanceSheetNames, attendanceStaffTypes, dataR
 import { RequestInfo } from "../config/models/requestInfoSchema";
 import { CampaignDataRow } from "../config/models/campaignDataRow";
 import { ColumnProperties, SheetMap } from "../models/SheetMap";
-import { searchBoundaryRelationshipData, searchMDMSDataViaV2Api } from "../api/coreApis";
+import { searchBoundaryRelationshipData } from "../api/coreApis";
 import { searchProjectTypeCampaignService } from "../service/campaignManageService";
 import { formatEpochAsSheetDate } from "../utils/attendanceIdentityUtils";
 import { getRelatedDataWithCampaign, throwError } from "../utils/genericUtils";
 import { logger } from "../utils/logger";
 import { httpRequest } from "../utils/request";
 import { decrypt } from "../utils/cryptUtils";
+import { parseDateValueToEpoch, resolveCampaignDefaultSheetDates, resolvePrefillUnmappedRows } from "../utils/attendanceRegisterUserBulkMappingUtils";
 
 const INDIVIDUAL_SEARCH_BATCH_SIZE = 100;
 const MAX_ROLE_COLUMNS = 5;
 const ATTENDEE_DATA_TYPE = "attendanceRegisterAttendee";
 const USER_DATA_TYPE = "user";
-const BULK_MAPPING_CONFIG_SCHEMA_CODE = "HCM-ADMIN-CONSOLE.attendanceBulkMappingConfig";
-const BULK_MAPPING_CONFIG_ID = "attendanceRegisterUserBulkMapping";
 
 const WORKER_SHEET = attendanceSheetNames.WORKER;
 const MARKER_SHEET = attendanceSheetNames.MARKER;
@@ -63,7 +62,6 @@ const TEAM_CODE_COLUMN = attendanceColumnKeys.TEAM_CODE;
 const DASH_DATE_REGEX = /^(\d{2})-(\d{2})-(\d{4})$/;
 const SLASH_DATE_REGEX = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 const ISO_DATE_PREFIX_REGEX = /^\d{4}-\d{2}-\d{2}/;
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 interface RegisterData {
     id: string;
@@ -118,8 +116,13 @@ interface IndividualProfile {
 type BulkRow = Record<string, string>;
 type RowsBySheetName = Map<string, BulkRow[]>;
 type DedupedRowsBySheetName = Map<string, Map<string, BulkRow>>;
+interface EnrollmentDates {
+    enrollment: string;
+    denrollment: string;
+}
 interface AttendanceStateBuildMeta {
     skippedRequesterOwnerNoRolesRegisterKeys: Set<string>;
+    enrollmentDatesByRowKey: Map<string, EnrollmentDates>;
 }
 
 /**
@@ -165,9 +168,10 @@ export class TemplateClass {
             throwError("CAMPAIGN", 400, "CAMPAIGN_NUMBER_MISSING", `Campaign ${campaignId} has no campaignNumber set`);
         }
 
-        const campaignStartDate = this.resolveCampaignStartDate(campaign);
+        const campaignDefaults = resolveCampaignDefaultSheetDates(campaign);
+        const campaignStartDate = campaignDefaults.start;
         logger.info(`ENROLL-DEBUG resolved campaignStartDate=${campaignStartDate}`);
-        const campaignEndDate = this.resolveCampaignEndDate(campaign);
+        const campaignEndDate = campaignDefaults.end;
 
         const scope = this.resolveDistributorScope(responseToSend?.distributorScope, templateConfig);
         const attendeeRows = await timeStep("attendee-rows-db", () => getRelatedDataWithCampaign(
@@ -233,7 +237,7 @@ export class TemplateClass {
             localizationMap
         );
 
-        const prefillUnmappedRows = await this.resolvePrefillUnmappedRows(tenantId, responseToSend?.requestInfo);
+        const prefillUnmappedRows = await resolvePrefillUnmappedRows(tenantId, responseToSend?.requestInfo);
 
         const outputRowsBySheetName = await this.buildOutputRowsBySheetName(
             rowsFromStoredData,
@@ -349,23 +353,6 @@ export class TemplateClass {
         return rowsBySheetName;
     }
 
-    private static async resolvePrefillUnmappedRows(tenantId: string, requestInfo?: RequestInfo): Promise<boolean> {
-        try {
-            const response = await searchMDMSDataViaV2Api({
-                tenantId,
-                schemaCode: BULK_MAPPING_CONFIG_SCHEMA_CODE,
-                uniqueIdentifiers: [BULK_MAPPING_CONFIG_ID]
-            } as any, false, requestInfo);
-            const value = response?.mdms?.[0]?.data?.prefillUnmappedRows;
-            const resolved = typeof value === "boolean" ? value : true;
-            logger.info(`Bulk mapping prefillUnmappedRows=${resolved} (tenant=${tenantId}, configured=${String(value)})`);
-            return resolved;
-        } catch (error: any) {
-            logger.warn(`Bulk mapping config lookup failed for tenant ${tenantId}, defaulting prefillUnmappedRows=true: ${error?.message}`);
-            return true;
-        }
-    }
-
     private static candidatePersonKey(row: BulkRow): string {
         const username = this.asText(row[USERNAME_COLUMN]).toLowerCase();
         if (username) return `u:${username}`;
@@ -415,6 +402,64 @@ export class TemplateClass {
             result.set(sheetName, rows);
         }
         return result;
+    }
+
+    private static enrollmentDatesRowKeys(sheetName: string, row: BulkRow): string[] {
+        const prefix = `${sheetName}::${this.rowRegisterKey(row)}::`;
+        const workerId = this.asText(row[WORKER_ID_COLUMN]);
+        const keys = workerId ? [`${prefix}w:${workerId}`] : [];
+        keys.push(`${prefix}${this.candidatePersonKey(row)}`);
+        return keys;
+    }
+
+    private static recordEnrollmentDates(
+        buildMeta: AttendanceStateBuildMeta | undefined,
+        sheetName: string,
+        row: BulkRow,
+        record: AttendanceAttendeeRow | AttendanceStaffRow | undefined
+    ): void {
+        if (!buildMeta) return;
+        const dates: EnrollmentDates = {
+            enrollment: this.formatEpochIfPresent(record?.enrollmentDate),
+            denrollment: this.formatEpochIfPresent(record?.denrollmentDate),
+        };
+        for (const key of this.enrollmentDatesRowKeys(sheetName, row)) {
+            buildMeta.enrollmentDatesByRowKey.set(key, dates);
+        }
+    }
+
+    private static findEnrollmentDates(
+        enrollmentDatesByRowKey: Map<string, EnrollmentDates>,
+        sheetName: string,
+        row: BulkRow
+    ): EnrollmentDates | undefined {
+        for (const key of this.enrollmentDatesRowKeys(sheetName, row)) {
+            const dates = enrollmentDatesByRowKey.get(key);
+            if (dates) return dates;
+        }
+        return undefined;
+    }
+
+    private static applyActualEnrollmentDates(
+        rowsBySheetName: RowsBySheetName,
+        enrollmentDatesByRowKey: Map<string, EnrollmentDates>,
+        prefillCampaignDates: boolean,
+        campaignStartDate: string,
+        campaignEndDate: string
+    ): void {
+        const pick = (actual: string | undefined, hasRecord: boolean, value: unknown, campaignDefault: string): string => {
+            if (actual) return actual;
+            if (hasRecord) return prefillCampaignDates ? campaignDefault : "";
+            const text = this.asText(value);
+            return prefillCampaignDates || text !== campaignDefault ? text : "";
+        };
+        for (const sheetName of SHEET_NAMES) {
+            for (const row of rowsBySheetName.get(sheetName) || []) {
+                const dates = this.findEnrollmentDates(enrollmentDatesByRowKey, sheetName, row);
+                row[ENROLLMENT_DATE_COLUMN] = pick(dates?.enrollment, Boolean(dates), row[ENROLLMENT_DATE_COLUMN], campaignStartDate);
+                row[DEENROLLMENT_DATE_COLUMN] = pick(dates?.denrollment, Boolean(dates), row[DEENROLLMENT_DATE_COLUMN], campaignEndDate);
+            }
+        }
     }
 
     private static blankEnrollmentFields(row: BulkRow): BulkRow {
@@ -505,13 +550,6 @@ export class TemplateClass {
                 if (!personId || attendeeByPersonId.has(personId)) continue;
                 attendeeByPersonId.set(personId, attendee);
             }
-            const staffByPersonId = new Map<string, AttendanceStaffRow>();
-            for (const staff of register.staff || []) {
-                const personId = this.asText(staff?.userId);
-                if (!personId || staffByPersonId.has(personId)) continue;
-                staffByPersonId.set(personId, staff);
-            }
-
             for (const [personId, attendee] of attendeeByPersonId.entries()) {
                 const profile = profiles.get(personId);
                 const roleCodes = this.resolveAttendanceWorkerRoleCodes(
@@ -521,7 +559,6 @@ export class TemplateClass {
                 const row = this.buildAttendanceStateWorkerRow(
                     register,
                     attendee,
-                    staffByPersonId.get(personId),
                     profile,
                     personId,
                     roleCodes,
@@ -530,6 +567,7 @@ export class TemplateClass {
                     localizationMap
                 );
                 dedupedRowsBySheetName.get(WORKER_SHEET)?.set(dedupeKey, row);
+                this.recordEnrollmentDates(buildMeta, WORKER_SHEET, row, attendee);
                 perRegister.attendeeRowsBuilt++;
             }
 
@@ -604,7 +642,6 @@ export class TemplateClass {
                 const row = this.buildAttendanceStateStaffRow(
                     register,
                     staff,
-                    attendeeByPersonId.get(personId),
                     profile,
                     personId,
                     staffSheet.roleCodes,
@@ -613,6 +650,7 @@ export class TemplateClass {
                     localizationMap
                 );
                 dedupedRowsBySheetName.get(staffSheet.sheetName)?.set(dedupeKey, row);
+                this.recordEnrollmentDates(buildMeta, staffSheet.sheetName, row, staff);
                 if (staffSheet.sheetName === MARKER_SHEET) {
                     markerRowsBuilt++;
                     perRegister.markerRowsBuilt++;
@@ -662,7 +700,8 @@ export class TemplateClass {
         }
 
         const attendanceStateBuildMeta: AttendanceStateBuildMeta = {
-            skippedRequesterOwnerNoRolesRegisterKeys: new Set<string>()
+            skippedRequesterOwnerNoRolesRegisterKeys: new Set<string>(),
+            enrollmentDatesByRowKey: new Map<string, EnrollmentDates>()
         };
 
         const rowsFromCampaignUsers = await timeStep("rows-from-campaign-users", () => this.buildRowsFromCampaignUsers(
@@ -728,6 +767,15 @@ export class TemplateClass {
             workerRowsFromRegisterMappings,
             nonWorkerRowsFromRegisterMappings
         );
+        for (const rows of [rowsFromRegisterMappings, rowsFromAttendanceState]) {
+            this.applyActualEnrollmentDates(
+                rows,
+                attendanceStateBuildMeta.enrollmentDatesByRowKey,
+                prefillUnmappedRows,
+                campaignStartDate,
+                campaignEndDate
+            );
+        }
         const campaignRowsForUnmappedRegisterSheets = this.buildCampaignCandidateRows(
             rowsFromCampaignUsers,
             rowsFromRegisterMappings,
@@ -1608,7 +1656,6 @@ export class TemplateClass {
     private static buildAttendanceStateWorkerRow(
         register: RegisterData,
         attendee: AttendanceAttendeeRow | undefined,
-        staff: AttendanceStaffRow | undefined,
         profile: IndividualProfile | undefined,
         personId: string,
         roleCodes: string[],
@@ -1630,7 +1677,6 @@ export class TemplateClass {
             [ENROLLMENT_DATE_COLUMN]: campaignStartDate,
             [DEENROLLMENT_DATE_COLUMN]: this.firstNonBlank(
                 this.formatEpochIfPresent(attendee?.denrollmentDate),
-                this.formatEpochIfPresent(staff?.denrollmentDate),
                 campaignEndDate
             ),
             [TEAM_CODE_COLUMN]: this.asText(attendee?.tag),
@@ -1642,7 +1688,6 @@ export class TemplateClass {
     private static buildAttendanceStateStaffRow(
         register: RegisterData,
         staff: AttendanceStaffRow | undefined,
-        attendee: AttendanceAttendeeRow | undefined,
         profile: IndividualProfile | undefined,
         personId: string,
         roleCodes: string[],
@@ -1669,7 +1714,6 @@ export class TemplateClass {
             [ENROLLMENT_DATE_COLUMN]: campaignStartDate,
             [DEENROLLMENT_DATE_COLUMN]: this.firstNonBlank(
                 this.formatEpochIfPresent(staff?.denrollmentDate),
-                this.formatEpochIfPresent(attendee?.denrollmentDate),
                 campaignEndDate
             ),
         };
@@ -2157,148 +2201,9 @@ export class TemplateClass {
     }
 
     private static formatEpochIfPresent(value: unknown): string {
-        const epoch = this.parseDateValueToEpoch(value);
+        const epoch = parseDateValueToEpoch(value);
         if (epoch === null) return "";
         return formatEpochAsSheetDate(epoch);
-    }
-
-    private static parseDateValueToEpoch(value: unknown): number | null {
-        if (value === null || value === undefined || value === "") return null;
-
-        const asNumber = Number(value);
-        if (Number.isFinite(asNumber)) {
-            return asNumber;
-        }
-
-        const raw = this.asText(value);
-        if (!raw) return null;
-
-        const dashDate = DASH_DATE_REGEX.exec(raw);
-        if (dashDate) {
-            const day = Number(dashDate[1]);
-            const month = Number(dashDate[2]);
-            const year = Number(dashDate[3]);
-            return Date.UTC(year, month - 1, day);
-        }
-
-        const slashDate = SLASH_DATE_REGEX.exec(raw);
-        if (slashDate) {
-            const day = Number(slashDate[1]);
-            const month = Number(slashDate[2]);
-            const year = Number(slashDate[3]);
-            return Date.UTC(year, month - 1, day);
-        }
-
-        const parsedEpoch = Date.parse(raw);
-        if (Number.isFinite(parsedEpoch)) {
-            return parsedEpoch;
-        }
-        return null;
-    }
-
-    private static resolveCampaignStartDate(campaign: any): string {
-        const createdEpoch = this.parseDateValueToEpoch(
-            this.firstNonBlank(
-                this.asText(campaign?.auditDetails?.createdTime),
-                this.asText(campaign?.createdTime)
-            )
-        );
-        const createdDate = createdEpoch !== null ? formatEpochAsSheetDate(createdEpoch) : "";
-
-        const cycleStartEpoch = this.resolveCampaignDateEpochFromCycles(campaign, "startDate", "min");
-        if (cycleStartEpoch !== null) {
-            const adjustedCycleStartEpoch = this.adjustCampaignStartEpochForDateBoundary(cycleStartEpoch, createdEpoch);
-            return formatEpochAsSheetDate(adjustedCycleStartEpoch);
-        }
-
-        const fromAdditionalDetailsEpoch = this.parseDateValueToEpoch(this.asRecord(campaign?.additionalDetails)?.startDate);
-        const fromAdditionalDetails = fromAdditionalDetailsEpoch !== null
-            ? formatEpochAsSheetDate(fromAdditionalDetailsEpoch)
-            : "";
-        const fromTopLevelEpoch = this.parseDateValueToEpoch(campaign?.startDate);
-        const fromTopLevel = fromTopLevelEpoch !== null ? formatEpochAsSheetDate(fromTopLevelEpoch) : "";
-
-        if (fromTopLevel && createdDate && fromTopLevel === createdDate) {
-            if (fromAdditionalDetails && fromAdditionalDetails !== createdDate) {
-                return fromAdditionalDetails;
-            }
-            if (fromTopLevelEpoch !== null) {
-                const adjustedTopLevelEpoch = this.adjustCampaignStartEpochForDateBoundary(
-                    fromTopLevelEpoch,
-                    createdEpoch
-                );
-                const adjustedTopLevelDate = formatEpochAsSheetDate(adjustedTopLevelEpoch);
-                if (adjustedTopLevelDate && adjustedTopLevelDate !== createdDate) {
-                    return adjustedTopLevelDate;
-                }
-            }
-            logger.warn(
-                `Campaign startDate matches createdTime (${createdDate}); ignoring as enrollment prefill source for bulk template`
-            );
-            return "";
-        }
-
-        const selectedEpoch = fromTopLevelEpoch ?? fromAdditionalDetailsEpoch;
-        if (selectedEpoch === null) return "";
-
-        const adjustedSelectedEpoch = this.adjustCampaignStartEpochForDateBoundary(selectedEpoch, createdEpoch);
-        return formatEpochAsSheetDate(adjustedSelectedEpoch);
-    }
-
-    private static resolveCampaignEndDate(campaign: any): string {
-        const fromCycles = this.resolveCampaignDateFromCycles(campaign, "endDate", "max");
-        if (fromCycles) return fromCycles;
-        return this.firstNonBlank(
-            this.formatEpochIfPresent(campaign?.endDate),
-            this.formatEpochIfPresent(this.asRecord(campaign?.additionalDetails)?.endDate)
-        );
-    }
-
-    private static resolveCampaignDateFromCycles(
-        campaign: any,
-        key: "startDate" | "endDate",
-        selection: "min" | "max"
-    ): string {
-        const selectedEpoch = this.resolveCampaignDateEpochFromCycles(campaign, key, selection);
-        if (selectedEpoch === null) return "";
-        return formatEpochAsSheetDate(selectedEpoch);
-    }
-
-    private static resolveCampaignDateEpochFromCycles(
-        campaign: any,
-        key: "startDate" | "endDate",
-        selection: "min" | "max"
-    ): number | null {
-        const deliveryRules = Array.isArray(campaign?.deliveryRules) ? campaign.deliveryRules : [];
-        const cycleEpochs: number[] = [];
-        for (const rule of deliveryRules) {
-            const cycles = Array.isArray(rule?.cycles) ? rule.cycles : [];
-            for (const cycle of cycles) {
-                const epoch = this.parseDateValueToEpoch(cycle?.[key]);
-                if (epoch !== null) cycleEpochs.push(epoch);
-            }
-        }
-        if (!cycleEpochs.length) return null;
-        return selection === "min"
-            ? Math.min(...cycleEpochs)
-            : Math.max(...cycleEpochs);
-    }
-
-    private static adjustCampaignStartEpochForDateBoundary(startEpoch: number, createdEpoch: number | null): number {
-        if (createdEpoch === null) return startEpoch;
-
-        const startDate = formatEpochAsSheetDate(startEpoch);
-        const createdDate = formatEpochAsSheetDate(createdEpoch);
-        if (!startDate || !createdDate || startDate !== createdDate) return startEpoch;
-        if (startEpoch <= createdEpoch) return startEpoch;
-        if ((startEpoch - createdEpoch) > ONE_DAY_MS) return startEpoch;
-
-        const adjustedStartEpoch = startEpoch + ONE_DAY_MS;
-        logger.info(
-            "ENROLL-DEBUG adjusted campaign start epoch by +1 day to preserve date-only boundary "
-            + `(startEpoch=${startEpoch}, createdEpoch=${createdEpoch})`
-        );
-        return adjustedStartEpoch;
     }
 
     private static normalizeSheetDateIfPresent(value: unknown): string {

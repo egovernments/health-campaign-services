@@ -29,6 +29,10 @@ jest.mock("../utils/logger", () => ({
     logger: { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() }
 }));
 
+jest.mock("../utils/campaignUtils", () => ({
+    getLocalizedName: jest.fn((key: string) => key),
+}));
+
 jest.mock("../api/coreApis", () => ({
     searchBoundaryRelationshipData: jest.fn(),
     searchMDMSDataViaV2Api: jest.fn()
@@ -540,7 +544,7 @@ describe("attendanceRegisterUserBulkMapping-generateClass", () => {
         expect(workerRows[0].HCM_ADMIN_CONSOLE_USER_WORKER_ID).toBe("ind-501");
         expect(workerRows[0].UserName).toBe("anaya.patel");
         expect(workerRows[0].HCM_ATTENDANCE_ATTENDEE_TEAM_CODE).toBe("TEAM-501");
-        expect(workerRows[0].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("01-03-2026");
+        expect(workerRows[0].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("05-03-2026");
         expect(workerRows[0].HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("20-03-2026");
 
         expect((sheetMap[MARKER_SHEET].data as any[])).toHaveLength(0);
@@ -2394,6 +2398,164 @@ describe("attendanceRegisterUserBulkMapping-generateClass", () => {
 
             expect(workers).toHaveLength(1);
             expect(workers[0]).not.toHaveProperty("Password");
+        });
+
+        describe("mapped row dates", () => {
+            const prefillOff = () => mockMdms.mockResolvedValue({ mdms: [{ data: { id: "attendanceRegisterUserBulkMapping", prefillUnmappedRows: false } }] } as any);
+            const lateWorker = [{ individualId: "ind-a", tag: "T1", enrollmentDate: Date.UTC(2026, 5, 6), denrollmentDate: null }];
+            const storedMarker = (enrollment: string) => ({
+                campaignNumber: "CMP-CAND",
+                type: "attendanceRegisterAttendee",
+                uniqueIdentifier: "row-m1",
+                status: "completed",
+                uniqueIdAfterProcess: "reg-1_ind-m1_marker",
+                isDeleted: false,
+                denrollmentDate: null,
+                data: {
+                    _registerServiceCode: "REG-1",
+                    _sheetName: MARKER_SHEET,
+                    HCM_ADMIN_CONSOLE_USER_WORKER_ID: "ind-m1",
+                    HCM_ADMIN_CONSOLE_USER_NAME: "M1",
+                    UserName: "marker.one",
+                    HCM_ADMIN_CONSOLE_USER_ROLE_MULTISELECT_1: "TEAM_SUPERVISOR",
+                    HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE: enrollment
+                }
+            });
+            const markerOne = [{ id: "ind-m1", name: { givenName: "M1" }, userDetails: { username: "marker.one" } }];
+
+            it("shows the worker's real enrollment and no campaign end when prefill is off", async () => {
+                prefillOff();
+                routeRelatedData([], [], [campaignUser("cu-a", "worker.a", "DISTRIBUTOR")]);
+                routeHttp([register("reg-1", "REG-1", lateWorker)], liveIndividuals);
+
+                const worker = rowsOf(await generate(), WORKER_SHEET).find((row) => row.UserName === "worker.a");
+
+                expect(worker?.HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("06-06-2026");
+                expect(worker?.HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("");
+            });
+
+            it("shows the worker's real enrollment and falls back to campaign end when prefill is on", async () => {
+                mockMdms.mockResolvedValue({ mdms: [] } as any);
+                routeRelatedData([], [], [campaignUser("cu-a", "worker.a", "DISTRIBUTOR")]);
+                routeHttp([register("reg-1", "REG-1", lateWorker)], liveIndividuals);
+
+                const worker = rowsOf(await generate(), WORKER_SHEET).find((row) => row.UserName === "worker.a");
+
+                expect(worker?.HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("06-06-2026");
+                expect(worker?.HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("30-06-2026");
+            });
+
+            it("replaces a stored marker date with the real staff enrollment when prefill is on", async () => {
+                mockMdms.mockResolvedValue({ mdms: [] } as any);
+                routeRelatedData([], [storedMarker("01-06-2026")], [campaignUser("cu-m1", "marker.one", "TEAM_SUPERVISOR")]);
+                routeHttp([register("reg-1", "REG-1", [], [
+                    { userId: "ind-m1", staffType: "OWNER", enrollmentDate: Date.UTC(2026, 5, 6), denrollmentDate: null }
+                ])], markerOne);
+
+                const marker = rowsOf(await generate(), MARKER_SHEET).find((row) => row.UserName === "marker.one");
+
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("06-06-2026");
+            });
+
+            it("keeps campaign dates on a mapped row without an attendance record when prefill is on", async () => {
+                mockMdms.mockResolvedValue({ mdms: [] } as any);
+                routeRelatedData([], [storedMarker("01-06-2026")], [campaignUser("cu-m1", "marker.one", "TEAM_SUPERVISOR")]);
+                routeHttp([register("reg-1", "REG-1", liveWorkers)], [...liveIndividuals, ...markerOne]);
+
+                const marker = rowsOf(await generate(), MARKER_SHEET).find((row) => row.UserName === "marker.one");
+
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("01-06-2026");
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("30-06-2026");
+            });
+
+            it("replaces a stored marker date with the real staff enrollment when prefill is off", async () => {
+                prefillOff();
+                routeRelatedData([], [storedMarker("01-06-2026")], [campaignUser("cu-m1", "marker.one", "TEAM_SUPERVISOR")]);
+                routeHttp([register("reg-1", "REG-1", [], [
+                    { userId: "ind-m1", staffType: "OWNER", enrollmentDate: Date.UTC(2026, 5, 6), denrollmentDate: null }
+                ])], markerOne);
+
+                const marker = rowsOf(await generate(), MARKER_SHEET).find((row) => row.UserName === "marker.one");
+
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("06-06-2026");
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("");
+            });
+
+            it("leaves a stored marker without an attendance record blank when prefill is off", async () => {
+                prefillOff();
+                routeRelatedData([], [storedMarker("01-06-2026")], [campaignUser("cu-m1", "marker.one", "TEAM_SUPERVISOR")]);
+                routeHttp([register("reg-1", "REG-1", liveWorkers)], [...liveIndividuals, ...markerOne]);
+
+                const marker = rowsOf(await generate(), MARKER_SHEET).find((row) => row.UserName === "marker.one");
+
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("");
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("");
+            });
+
+            it("matches the real date by worker id when the stored UserName differs from the profile", async () => {
+                prefillOff();
+                const stored = storedMarker("01-06-2026");
+                stored.data.UserName = "ind-m1";
+                routeRelatedData([], [stored], [campaignUser("cu-m1", "marker.one", "TEAM_SUPERVISOR")]);
+                routeHttp([register("reg-1", "REG-1", [], [
+                    { userId: "ind-m1", staffType: "OWNER", enrollmentDate: Date.UTC(2026, 5, 6), denrollmentDate: null }
+                ])], markerOne);
+
+                const markers = rowsOf(await generate(), MARKER_SHEET).filter((row) => row.HCM_ADMIN_CONSOLE_USER_WORKER_ID === "ind-m1");
+
+                expect(markers.length).toBeGreaterThan(0);
+                expect(markers.map((row) => row.HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE)).toEqual(markers.map(() => "06-06-2026"));
+            });
+
+            it("keeps a synced de-enrollment date on a stored row without an attendance record when prefill is off", async () => {
+                prefillOff();
+                const stored = { ...storedMarker("01-06-2026"), denrollmentDate: Date.UTC(2026, 5, 20) };
+                routeRelatedData([], [stored], [campaignUser("cu-m1", "marker.one", "TEAM_SUPERVISOR")]);
+                routeHttp([register("reg-1", "REG-1", liveWorkers)], [...liveIndividuals, ...markerOne]);
+
+                const marker = rowsOf(await generate(), MARKER_SHEET).find((row) => row.UserName === "marker.one");
+
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("");
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("20-06-2026");
+            });
+
+            const staleStoredMarker = () => ({ ...storedMarker("01-06-2026"), denrollmentDate: Date.UTC(2026, 5, 20) });
+            const activeMarker = () => routeHttp([register("reg-1", "REG-1", [], [
+                { userId: "ind-m1", staffType: "OWNER", enrollmentDate: Date.UTC(2026, 5, 6), denrollmentDate: null }
+            ])], markerOne);
+
+            it("ignores a stale stored de-enrollment for an active marker when prefill is off", async () => {
+                prefillOff();
+                routeRelatedData([], [staleStoredMarker()], [campaignUser("cu-m1", "marker.one", "TEAM_SUPERVISOR")]);
+                activeMarker();
+
+                const marker = rowsOf(await generate(), MARKER_SHEET).find((row) => row.UserName === "marker.one");
+
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("");
+            });
+
+            it("shows the campaign end, not a stale stored de-enrollment, for an active marker when prefill is on", async () => {
+                mockMdms.mockResolvedValue({ mdms: [] } as any);
+                routeRelatedData([], [staleStoredMarker()], [campaignUser("cu-m1", "marker.one", "TEAM_SUPERVISOR")]);
+                activeMarker();
+
+                const marker = rowsOf(await generate(), MARKER_SHEET).find((row) => row.UserName === "marker.one");
+
+                expect(marker?.HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("30-06-2026");
+            });
+
+            it("does not show a person's staff de-enrollment on their active worker row", async () => {
+                prefillOff();
+                routeRelatedData([], [], [campaignUser("cu-a", "worker.a", "DISTRIBUTOR")]);
+                routeHttp([register("reg-1", "REG-1", lateWorker, [
+                    { userId: "ind-a", staffType: "OWNER", enrollmentDate: Date.UTC(2026, 5, 2), denrollmentDate: Date.UTC(2026, 5, 15) }
+                ])], liveIndividuals);
+
+                const worker = rowsOf(await generate(), WORKER_SHEET).find((row) => row.UserName === "worker.a");
+
+                expect(worker?.HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("06-06-2026");
+                expect(worker?.HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("");
+            });
         });
     });
 

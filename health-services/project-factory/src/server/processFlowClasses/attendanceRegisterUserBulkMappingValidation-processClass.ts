@@ -5,7 +5,7 @@ import { TemplateClass as AttendanceRegisterAttendeeValidationTemplateClass } fr
 import {
     collectBulkSheetErrors,
     collectBulkWorkerIds,
-    fetchIndividualProfilesById,
+    fetchIndividualProfilesForUpload,
     getBulkRowsBySheetName,
     getLocalizedAttendanceSheetData,
     groupRowsByRegister,
@@ -34,7 +34,7 @@ export class TemplateClass {
 
         const tenantId = String(resourceDetails?.tenantId || "").split(".")[0];
         const workerIds = collectBulkWorkerIds(allRowsBySheetName);
-        const profiles = await fetchIndividualProfilesById(tenantId, workerIds, resourceDetails?.requestInfo);
+        const profiles = await fetchIndividualProfilesForUpload(resourceDetails, tenantId, workerIds, resourceDetails?.requestInfo);
         const { actionableRowsBySheetName, resolvedIndividualIds } = normalizeBulkRowsForAttendeeFlow(
             allRowsBySheetName,
             profiles,

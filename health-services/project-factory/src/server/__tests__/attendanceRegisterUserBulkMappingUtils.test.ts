@@ -24,6 +24,8 @@ import {
     bulkAttendanceColumnKeys,
     collectBulkWorkerIds,
     fetchIndividualProfilesById,
+    fetchIndividualProfilesForUpload,
+    resolvePrefillForUpload,
     getBulkRowsBySheetName,
     groupRowsByRegister,
     normalizeBulkRowsForAttendeeFlow,
@@ -158,5 +160,52 @@ describe("attendanceRegisterUserBulkMapping utils", () => {
         );
 
         expect(resolvedIndividualIds).toEqual({});
+    });
+
+    it("searches an id with no profile only once per upload", async () => {
+        jest.mocked(httpRequest).mockResolvedValue({ Individual: [] });
+        const upload = {};
+
+        await fetchIndividualProfilesForUpload(upload, "bednet", ["ghost-id"]);
+        await fetchIndividualProfilesForUpload(upload, "bednet", ["ghost-id"]);
+
+        expect(httpRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks again for ids whose search failed", async () => {
+        jest.mocked(httpRequest).mockResolvedValueOnce(undefined).mockResolvedValue({ Individual: [] });
+        const upload = {};
+
+        await fetchIndividualProfilesForUpload(upload, "bednet", ["ind-1"]);
+        await fetchIndividualProfilesForUpload(upload, "bednet", ["ind-1"]);
+        await fetchIndividualProfilesForUpload(upload, "bednet", ["ind-1"]);
+
+        expect(httpRequest).toHaveBeenCalledTimes(2);
+    });
+
+    it("shares profiles between copies of an upload that keep the same additionalDetails", async () => {
+        jest.mocked(httpRequest).mockResolvedValue({ Individual: [{ id: "ind-1", userDetails: { username: "usr-1" } }] });
+        const additionalDetails = {};
+
+        await fetchIndividualProfilesForUpload({ additionalDetails }, "bednet", ["ind-1"]);
+        const profiles = await fetchIndividualProfilesForUpload({ additionalDetails }, "bednet", ["ind-1"]);
+
+        expect(httpRequest).toHaveBeenCalledTimes(1);
+        expect(profiles.get("ind-1")?.username).toBe("usr-1");
+    });
+
+    it("reads the prefill setting once per upload, including the validation copy", async () => {
+        jest.mocked(httpRequest).mockResolvedValue({ mdms: [{ data: { prefillUnmappedRows: false } }] });
+        const additionalDetails = {};
+        const upload = { additionalDetails };
+
+        const results = [
+            await resolvePrefillForUpload(upload, "bednet"),
+            await resolvePrefillForUpload(upload, "bednet"),
+            await resolvePrefillForUpload({ additionalDetails }, "bednet"),
+        ];
+
+        expect(results).toEqual([false, false, false]);
+        expect(httpRequest).toHaveBeenCalledTimes(1);
     });
 });

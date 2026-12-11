@@ -15,6 +15,7 @@ import { produceModifiedMessages } from "../kafka/Producer";
 import { searchProjectTypeCampaignService } from "../service/campaignManageService";
 import { decrypt } from "../utils/cryptUtils";
 import { searchWorkersByIds } from "../utils/workerRegistryUtils";
+import { fetchIndividualProfilesForUpload, resolveCampaignDefaultSheetDates, resolvePrefillForUpload } from "../utils/attendanceRegisterUserBulkMappingUtils";
 
 const WORKER_SHEET = "HCM_REGISTER_WORKER_SHEET";
 const MARKER_SHEET = "HCM_REGISTER_MARKER_SHEET";
@@ -81,8 +82,10 @@ export class TemplateClass {
         const campaign = await this.getCampaignDetails(resourceDetails);
         const campaignNumber = campaign?.campaignNumber;
         const isBulkMappingFlow = this.isBulkMappingResourceType(resourceDetails?.type);
-        const campaignStartDate = this.toEpochOrNull(campaign?.startDate);
-        const campaignEndDate = this.toEpochOrNull(campaign?.endDate);
+        const campaignDefaults = isBulkMappingFlow ? resolveCampaignDefaultSheetDates(campaign) : null;
+        const campaignStartDate = campaignDefaults ? this.parseDate(campaignDefaults.start) : this.toEpochOrNull(campaign?.startDate);
+        const campaignEndDate = campaignDefaults ? this.parseDate(campaignDefaults.end) : this.toEpochOrNull(campaign?.endDate);
+        const prefill = isBulkMappingFlow ? await resolvePrefillForUpload(resourceDetails, tenantId, requestInfo) : true;
 
         const sheetRows: Map<string, any[]> = new Map();
         for (const name of SHEET_NAMES) {
@@ -105,29 +108,13 @@ export class TemplateClass {
             }
         }
 
-        const usernames = Array.from(usernameToRows.keys());
-        const rootTenantId = tenantId.split(".")[0];
-        const usernameToIndividualId = await this.resolveIndividualIds(usernames, rootTenantId, requestInfo);
-        await this.resolveIndividualIdsFromCampaignUsers(
+        const usernameToIndividualId = await this.resolveUsernamesToIndividualIds(
+            resourceDetails,
             usernameToRows,
-            usernameToIndividualId,
             campaignNumber,
-            tenantId
-        );
-        await this.resolveIndividualIdsFromWorkerRegistry(
-            usernameToRows,
-            usernameToIndividualId,
             tenantId,
             requestInfo
         );
-        this.mergeResolvedIndividualIdsFromCache(resourceDetails, usernameToIndividualId);
-        await this.resolveMissingIndividualIdsFromRowCandidates(
-            usernameToRows,
-            usernameToIndividualId,
-            tenantId,
-            requestInfo
-        );
-        logger.info(`Resolved ${usernameToIndividualId.size}/${usernames.length} usernames via HRMS`);
 
         Array.from(usernameToRows.entries()).forEach(([username, rowEntries]) => {
             if (!usernameToIndividualId.has(username)) {
@@ -217,8 +204,8 @@ export class TemplateClass {
                         existing,
                         enrollmentDateEpoch,
                         deEnrollmentDateEpoch,
-                        campaignStartDate,
-                        campaignEndDate
+                        prefill ? campaignStartDate : null,
+                        prefill ? campaignEndDate : null
                     );
                     this.collectAttendeeOperation(
                         existing, normalizedDates.enrollmentDateEpoch, normalizedDates.deEnrollmentDateEpoch, teamCode || "",
@@ -237,8 +224,8 @@ export class TemplateClass {
                         existing,
                         enrollmentDateEpoch,
                         deEnrollmentDateEpoch,
-                        campaignStartDate,
-                        campaignEndDate
+                        prefill ? campaignStartDate : null,
+                        prefill ? campaignEndDate : null
                     );
                     this.collectStaffOperation(
                         existing, normalizedDates.enrollmentDateEpoch, normalizedDates.deEnrollmentDateEpoch,
@@ -335,7 +322,8 @@ export class TemplateClass {
 
     private static mergeResolvedIndividualIdsFromCache(
         resourceDetails: any,
-        usernameToIndividualId: Map<string, string>
+        usernameToIndividualId: Map<string, string>,
+        rowUsernames: Set<string>
     ): void {
         const cached = resourceDetails?.additionalDetails?.[attendanceCacheKeys.RESOLVED_INDIVIDUAL_IDS];
         if (!cached || typeof cached !== "object") return;
@@ -344,6 +332,7 @@ export class TemplateClass {
             const normalizedUsername = this.getCellAsString(username);
             const normalizedIndividualId = this.getCellAsString(individualId);
             if (!normalizedUsername || !normalizedIndividualId) continue;
+            if (!rowUsernames.has(normalizedUsername)) continue;
             if (!usernameToIndividualId.has(normalizedUsername)) {
                 usernameToIndividualId.set(normalizedUsername, normalizedIndividualId);
             }
@@ -735,6 +724,51 @@ export class TemplateClass {
         }
     }
 
+    private static async resolveUsernamesToIndividualIds(
+        resourceDetails: any,
+        usernameToRows: Map<string, Array<{ row: any; sheetName: string }>>,
+        campaignNumber: string,
+        tenantId: string,
+        requestInfo: RequestInfo
+    ): Promise<Map<string, string>> {
+        const usernames = Array.from(usernameToRows.keys());
+        const usernameToIndividualId = new Map<string, string>();
+        this.mergeResolvedIndividualIdsFromCache(resourceDetails, usernameToIndividualId, new Set(usernames));
+        await this.dropUnverifiedCachedIds(resourceDetails, usernameToIndividualId, tenantId, requestInfo);
+        const resolvedFromCache = usernameToIndividualId.size;
+        const resolvedFromHrms = await this.resolveIndividualIds(
+            usernames.filter((username) => !usernameToIndividualId.has(username)),
+            tenantId.split(".")[0],
+            requestInfo
+        );
+        for (const [username, individualId] of resolvedFromHrms) {
+            usernameToIndividualId.set(username, individualId);
+        }
+        await this.resolveIndividualIdsFromCampaignUsers(usernameToRows, usernameToIndividualId, campaignNumber, tenantId);
+        await this.resolveIndividualIdsFromWorkerRegistry(usernameToRows, usernameToIndividualId, tenantId, requestInfo);
+        await this.resolveMissingIndividualIdsFromRowCandidates(usernameToRows, usernameToIndividualId, tenantId, requestInfo);
+        logger.info(`Resolved ${usernameToIndividualId.size}/${usernames.length} usernames (cache=${resolvedFromCache}, hrms=${resolvedFromHrms.size})`);
+        return usernameToIndividualId;
+    }
+
+    private static async dropUnverifiedCachedIds(
+        resourceDetails: any,
+        usernameToIndividualId: Map<string, string>,
+        tenantId: string,
+        requestInfo: RequestInfo
+    ): Promise<void> {
+        if (!usernameToIndividualId.size) return;
+        const profiles = await fetchIndividualProfilesForUpload(
+            resourceDetails,
+            tenantId.split(".")[0],
+            [...new Set(usernameToIndividualId.values())],
+            requestInfo
+        );
+        for (const [username, individualId] of usernameToIndividualId) {
+            if (profiles.get(individualId)?.username !== username) usernameToIndividualId.delete(username);
+        }
+    }
+
     /**
      * Resolve individualIds from usernames via HRMS employee search.
      */
@@ -792,6 +826,7 @@ export class TemplateClass {
         tenantId: string
     ): Promise<void> {
         if (!campaignNumber) return;
+        if ([...usernameToRows.keys()].every((username) => usernameToIndividualId.has(username))) return;
         const userRows = await getRelatedDataWithCampaign("user", campaignNumber, tenantId, dataRowStatuses.completed) as CampaignDataRow[];
         if (!Array.isArray(userRows) || userRows.length === 0) return;
 
@@ -1234,18 +1269,19 @@ export class TemplateClass {
         let normalizedEnrollmentDate = enrollmentDateEpoch;
         let normalizedDeEnrollmentDate = deEnrollmentDateEpoch;
 
+        const matches = (date: number, other: unknown): boolean =>
+            other !== null && other !== undefined && other !== "" && this.sameDateInTz(date, Number(other));
+
         if (
             normalizedEnrollmentDate !== null
-            && campaignStartDate !== null
-            && this.sameDateInTz(normalizedEnrollmentDate, campaignStartDate)
+            && (matches(normalizedEnrollmentDate, campaignStartDate) || matches(normalizedEnrollmentDate, existing.enrollmentDate))
         ) {
             normalizedEnrollmentDate = null;
         }
 
         if (
             normalizedDeEnrollmentDate !== null
-            && campaignEndDate !== null
-            && this.sameDateInTz(normalizedDeEnrollmentDate, campaignEndDate)
+            && (matches(normalizedDeEnrollmentDate, campaignEndDate) || matches(normalizedDeEnrollmentDate, existing.denrollmentDate))
         ) {
             normalizedDeEnrollmentDate = null;
         }
