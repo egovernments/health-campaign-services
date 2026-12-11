@@ -75,7 +75,7 @@ jest.mock("../utils/redisUtils", () => ({
 const mockConfig = {
     cacheTime: 300,
     cacheValues: { resetCache: false },
-    generatedResource: { reuseWindowMs: 30000 },
+    generatedResource: { reuseWindowMs: 30000, downloadWaitTimeoutMs: 300000 },
 };
 
 jest.mock("../config/index", () => ({
@@ -155,6 +155,7 @@ describe("downloadDataService bulk attendance reuse behavior", () => {
         jest.clearAllMocks();
         mockValidateDownloadRequest.mockResolvedValue(undefined);
         mockConfig.generatedResource.reuseWindowMs = 30000;
+        mockConfig.generatedResource.downloadWaitTimeoutMs = 300000;
         mockSearchGeneratedResources.mockResolvedValue([]);
         mockSearchAllGeneratedResources.mockResolvedValue([]);
     });
@@ -181,6 +182,32 @@ describe("downloadDataService bulk attendance reuse behavior", () => {
         );
         expect(result).toEqual([COMPLETED_NEW_RESOURCE]);
         expect(mockCallGenerate).not.toHaveBeenCalled();
+    });
+
+    it("stops waiting after the configured download wait and returns the in-progress resource", async () => {
+        mockConfig.generatedResource.downloadWaitTimeoutMs = 2000;
+        const stillRunning = { ...NEW_RESOURCE, status: "inprogress" };
+        mockGenerateTemplateDataService.mockResolvedValue(stillRunning);
+        mockSearchGeneratedResources.mockResolvedValue([stillRunning]);
+
+        const result = await downloadDataService(buildRequest());
+
+        expect(mockSearchGeneratedResources).toHaveBeenCalledTimes(2);
+        expect(result).toEqual([stillRunning]);
+    });
+
+    it("returns the completed resource once generation finishes within the wait", async () => {
+        mockConfig.generatedResource.downloadWaitTimeoutMs = 5000;
+        const stillRunning = { ...NEW_RESOURCE, status: "inprogress" };
+        mockGenerateTemplateDataService.mockResolvedValue(stillRunning);
+        mockSearchGeneratedResources
+            .mockResolvedValueOnce([stillRunning])
+            .mockResolvedValueOnce([COMPLETED_NEW_RESOURCE]);
+
+        const result = await downloadDataService(buildRequest());
+
+        expect(mockSearchGeneratedResources).toHaveBeenCalledTimes(2);
+        expect(result).toEqual([COMPLETED_NEW_RESOURCE]);
     });
 
     it("does not regenerate when explicit generated resource id is provided", async () => {

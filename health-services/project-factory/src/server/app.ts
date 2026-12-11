@@ -111,6 +111,7 @@ class App {
     });
 
     server.setTimeout(480000); // 480s
+    server.requestTimeout = Math.max(480000, config.generatedResource.downloadWaitTimeoutMs + 60000);
     server.keepAliveTimeout = 90000; // 90s
     server.headersTimeout = 120000; // 120s
   }

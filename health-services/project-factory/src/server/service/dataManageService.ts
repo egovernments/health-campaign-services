@@ -34,7 +34,6 @@ const sheetManageGenerationTypes = new Set<string>(
 );
 
 const downloadGeneratedStatusPollIntervalMs = 1000;
-const downloadGeneratedStatusPollMaxAttempts = 60;
 const staleInProgressResourceThresholdMs = 5 * 60 * 1000;
 
 const DISTRIBUTOR_ROLE_CODE = "DISTRIBUTOR";
@@ -97,7 +96,8 @@ async function waitForGeneratedResourceTerminalStatus(
     locale: string,
     generatedResourceId: string
 ): Promise<any | null> {
-    for (let attempt = 0; attempt < downloadGeneratedStatusPollMaxAttempts; attempt++) {
+    const maxAttempts = Math.max(1, Math.ceil(config.generatedResource.downloadWaitTimeoutMs / downloadGeneratedStatusPollIntervalMs));
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const generatedResources = await searchGeneratedResources(
             { ...requestQuery, id: generatedResourceId },
             locale
@@ -109,7 +109,7 @@ async function waitForGeneratedResourceTerminalStatus(
             return generatedResource;
         }
 
-        if (attempt < downloadGeneratedStatusPollMaxAttempts - 1) {
+        if (attempt < maxAttempts - 1) {
             await sleep(downloadGeneratedStatusPollIntervalMs);
         }
     }

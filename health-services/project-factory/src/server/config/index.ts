@@ -1,3 +1,4 @@
+import { resolveHttpTimeout } from "../utils/httpTimeout";
 const HOST = process.env.EGOV_HOST ||
   "https://unified-dev.digit.org/";
 if (!HOST) {
@@ -15,6 +16,7 @@ const config = {
   generatedResource: {
     // Repeat downloads inside this window reuse the finished file instead of regenerating; 0 disables reuse
     reuseWindowMs: process.env.GENERATED_RESOURCE_REUSE_WINDOW_MS ? parseInt(process.env.GENERATED_RESOURCE_REUSE_WINDOW_MS, 10) : 30000,
+    downloadWaitTimeoutMs: Math.max(0, resolveHttpTimeout(process.env.GENERATED_RESOURCE_DOWNLOAD_WAIT_TIMEOUT_MS, 300000)) || 300000,
   },
   isProduction: process.env ? true : false,
   token: "",
