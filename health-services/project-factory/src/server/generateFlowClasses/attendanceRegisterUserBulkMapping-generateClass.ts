@@ -3,7 +3,7 @@ import { attendanceColumnKeys, attendanceSheetNames, attendanceStaffTypes, dataR
 import { RequestInfo } from "../config/models/requestInfoSchema";
 import { CampaignDataRow } from "../config/models/campaignDataRow";
 import { ColumnProperties, SheetMap } from "../models/SheetMap";
-import { searchBoundaryRelationshipData } from "../api/coreApis";
+import { searchBoundaryRelationshipData, searchMDMSDataViaV2Api } from "../api/coreApis";
 import { searchProjectTypeCampaignService } from "../service/campaignManageService";
 import { formatEpochAsSheetDate } from "../utils/attendanceIdentityUtils";
 import { getRelatedDataWithCampaign, throwError } from "../utils/genericUtils";
@@ -15,6 +15,8 @@ const INDIVIDUAL_SEARCH_BATCH_SIZE = 100;
 const MAX_ROLE_COLUMNS = 5;
 const ATTENDEE_DATA_TYPE = "attendanceRegisterAttendee";
 const USER_DATA_TYPE = "user";
+const BULK_MAPPING_CONFIG_SCHEMA_CODE = "HCM-ADMIN-CONSOLE.attendanceBulkMappingConfig";
+const BULK_MAPPING_CONFIG_ID = "attendanceRegisterUserBulkMapping";
 
 const WORKER_SHEET = attendanceSheetNames.WORKER;
 const MARKER_SHEET = attendanceSheetNames.MARKER;
@@ -53,7 +55,6 @@ const BOUNDARY_COLUMN = "HCM_ADMIN_CONSOLE_BOUNDARY_NAME";
 const BOUNDARY_CODE_COLUMN = "HCM_ADMIN_CONSOLE_BOUNDARY_CODE";
 const BOUNDARY_CODE_MANDATORY_COLUMN = "HCM_ADMIN_CONSOLE_BOUNDARY_CODE_MANDATORY";
 const USERNAME_COLUMN = attendanceColumnKeys.USERNAME;
-const PASSWORD_COLUMN = "Password";
 const REGISTER_ID_COLUMN = attendanceColumnKeys.REGISTER_ID;
 const ENROLLMENT_DATE_COLUMN = attendanceColumnKeys.ENROLLMENT_DATE;
 const DEENROLLMENT_DATE_COLUMN = attendanceColumnKeys.DEENROLLMENT_DATE;
@@ -232,6 +233,8 @@ export class TemplateClass {
             localizationMap
         );
 
+        const prefillUnmappedRows = await this.resolvePrefillUnmappedRows(tenantId, responseToSend?.requestInfo);
+
         const outputRowsBySheetName = await this.buildOutputRowsBySheetName(
             rowsFromStoredData,
             Array.isArray(campaignUserRows) ? campaignUserRows : [],
@@ -244,7 +247,8 @@ export class TemplateClass {
             campaignStartDate,
             campaignEndDate,
             localizationMap,
-            Boolean(scope)
+            Boolean(scope),
+            prefillUnmappedRows
         );
 
         const totalRows = Array.from(outputRowsBySheetName.values()).reduce((sum, rows) => sum + rows.length, 0);
@@ -345,12 +349,78 @@ export class TemplateClass {
         return rowsBySheetName;
     }
 
-    private static restrictCampaignFallbackToWorkerAndApproverRows(rowsBySheetName: RowsBySheetName): RowsBySheetName {
-        return new Map<string, BulkRow[]>([
-            [WORKER_SHEET, rowsBySheetName.get(WORKER_SHEET) || []],
-            [MARKER_SHEET, []],
-            [APPROVER_SHEET, rowsBySheetName.get(APPROVER_SHEET) || []],
-        ]);
+    private static async resolvePrefillUnmappedRows(tenantId: string, requestInfo?: RequestInfo): Promise<boolean> {
+        try {
+            const response = await searchMDMSDataViaV2Api({
+                tenantId,
+                schemaCode: BULK_MAPPING_CONFIG_SCHEMA_CODE,
+                uniqueIdentifiers: [BULK_MAPPING_CONFIG_ID]
+            } as any, false, requestInfo);
+            const value = response?.mdms?.[0]?.data?.prefillUnmappedRows;
+            const resolved = typeof value === "boolean" ? value : true;
+            logger.info(`Bulk mapping prefillUnmappedRows=${resolved} (tenant=${tenantId}, configured=${String(value)})`);
+            return resolved;
+        } catch (error: any) {
+            logger.warn(`Bulk mapping config lookup failed for tenant ${tenantId}, defaulting prefillUnmappedRows=true: ${error?.message}`);
+            return true;
+        }
+    }
+
+    private static candidatePersonKey(row: BulkRow): string {
+        const username = this.asText(row[USERNAME_COLUMN]).toLowerCase();
+        if (username) return `u:${username}`;
+        const rowRecord = this.asRecord(row);
+        return `p:${rowRecord ? this.personIdentity(rowRecord, "__unknown__") : "__unknown__"}`;
+    }
+
+    private static buildCampaignCandidateRows(
+        campaignRowsBySheetName: RowsBySheetName,
+        mappedRowsBySheetName: RowsBySheetName,
+        prefillUnmappedRows: boolean,
+        skippedRequesterOwnerRegisterKeys: Set<string>,
+        requestingUsername: string
+    ): RowsBySheetName {
+        const mappedRegisterSheetKeys = this.collectMappedRegisterSheetKeys(mappedRowsBySheetName);
+        const mappedPersonKeys = new Set<string>();
+        for (const sheetName of SHEET_NAMES) {
+            for (const row of mappedRowsBySheetName.get(sheetName) || []) {
+                const registerKey = this.rowRegisterKey(row);
+                if (!registerKey) continue;
+                mappedPersonKeys.add(`${sheetName}::${registerKey}::${this.candidatePersonKey(row)}`);
+            }
+        }
+
+        const normalizedRequestingUsername = this.asText(requestingUsername).toLowerCase();
+        const result = new Map<string, BulkRow[]>();
+        for (const sheetName of SHEET_NAMES) {
+            const rows: BulkRow[] = [];
+            for (const row of campaignRowsBySheetName.get(sheetName) || []) {
+                const registerKey = this.rowRegisterKey(row);
+                if (!registerKey) continue;
+                if (mappedPersonKeys.has(`${sheetName}::${registerKey}::${this.candidatePersonKey(row)}`)) continue;
+                if (
+                    sheetName !== WORKER_SHEET
+                    && normalizedRequestingUsername
+                    && skippedRequesterOwnerRegisterKeys.has(registerKey)
+                    && this.asText(row[USERNAME_COLUMN]).toLowerCase() === normalizedRequestingUsername
+                ) continue;
+
+                const registerSheetHasMappings = mappedRegisterSheetKeys.has(`${sheetName}::${registerKey}`);
+                if (registerSheetHasMappings || !prefillUnmappedRows) {
+                    rows.push(this.blankEnrollmentFields(row));
+                } else {
+                    rows.push(row);
+                }
+            }
+            result.set(sheetName, rows);
+        }
+        return result;
+    }
+
+    private static blankEnrollmentFields(row: BulkRow): BulkRow {
+        const blanked: BulkRow = { ...row, [ENROLLMENT_DATE_COLUMN]: "", [DEENROLLMENT_DATE_COLUMN]: "" };
+        if (TEAM_CODE_COLUMN in blanked) blanked[TEAM_CODE_COLUMN] = "";
+        return blanked;
     }
 
     private static async buildRowsFromAttendanceState(
@@ -584,7 +654,8 @@ export class TemplateClass {
         campaignStartDate: string,
         campaignEndDate: string,
         localizationMap: Record<string, string>,
-        narrowHrmsLookup: boolean
+        narrowHrmsLookup: boolean,
+        prefillUnmappedRows: boolean = true
     ): Promise<RowsBySheetName> {
         if (!registers.length) {
             return rowsFromStoredData;
@@ -657,23 +728,15 @@ export class TemplateClass {
             workerRowsFromRegisterMappings,
             nonWorkerRowsFromRegisterMappings
         );
-        const campaignRowsForMissingRegisterSheets = this.filterRowsForMissingRegisterSheets(
+        const campaignRowsForUnmappedRegisterSheets = this.buildCampaignCandidateRows(
             rowsFromCampaignUsers,
-            rowsFromRegisterMappings
-        );
-        const campaignWorkerRowsForUnmappedRegisterSheets = this.restrictCampaignFallbackToWorkerAndApproverRows(
-            campaignRowsForMissingRegisterSheets
-        );
-        const campaignNonWorkerRowsForSkippedRequesterOwnerRegisters = this.pickCampaignNonWorkerFallbackRows(
-            campaignRowsForMissingRegisterSheets,
+            rowsFromRegisterMappings,
+            prefillUnmappedRows,
             attendanceStateBuildMeta.skippedRequesterOwnerNoRolesRegisterKeys,
             this.asText((requestInfo as any)?.userInfo?.userName)
         );
-        const campaignRowsForUnmappedRegisterSheets = this.mergeRowsBySheetName(
-            campaignWorkerRowsForUnmappedRegisterSheets,
-            campaignNonWorkerRowsForSkippedRequesterOwnerRegisters
-        );
         this.logBulkTrace("rows-from-campaign-user-fallback", {
+            prefillUnmappedRows,
             rowSummary: this.summarizeRowsBySheetName(campaignRowsForUnmappedRegisterSheets),
             skippedRequesterOwnerNoRolesRegisterKeys: Array.from(
                 attendanceStateBuildMeta.skippedRequesterOwnerNoRolesRegisterKeys
@@ -1515,7 +1578,6 @@ export class TemplateClass {
         row[USER_NAME_COLUMN] = this.asText(row[USER_NAME_COLUMN]);
         row[WORKER_ID_COLUMN] = this.asText(row[WORKER_ID_COLUMN]);
         row[USERNAME_COLUMN] = this.asText(row[USERNAME_COLUMN]);
-        row[PASSWORD_COLUMN] = this.asText(row[PASSWORD_COLUMN]);
         const rowBoundaryCode = this.firstNonBlank(
             row[BOUNDARY_CODE_MANDATORY_COLUMN],
             row[BOUNDARY_CODE_COLUMN],
@@ -1563,7 +1625,6 @@ export class TemplateClass {
             [USER_NAME_COLUMN]: this.firstNonBlank(profile?.displayName, profile?.username, personId),
             [WORKER_ID_COLUMN]: personId,
             [USERNAME_COLUMN]: username,
-            [PASSWORD_COLUMN]: "",
             [BOUNDARY_COLUMN]: this.resolveBoundaryDisplayName("", register.localityCode, localizationMap),
             [BOUNDARY_CODE_MANDATORY_COLUMN]: register.localityCode,
             [ENROLLMENT_DATE_COLUMN]: campaignStartDate,
@@ -1603,7 +1664,6 @@ export class TemplateClass {
             ),
             [WORKER_ID_COLUMN]: personId,
             [USERNAME_COLUMN]: username,
-            [PASSWORD_COLUMN]: "",
             [BOUNDARY_COLUMN]: this.resolveBoundaryDisplayName("", register.localityCode, localizationMap),
             [BOUNDARY_CODE_MANDATORY_COLUMN]: register.localityCode,
             [ENROLLMENT_DATE_COLUMN]: campaignStartDate,
@@ -1627,7 +1687,6 @@ export class TemplateClass {
     ): BulkRow {
         const roleCodes = this.extractRoleCodes(rawData);
         const encryptedUsername = this.asText(rawData[USERNAME_COLUMN]);
-        const encryptedPassword = this.asText(rawData[PASSWORD_COLUMN]);
         const boundaryCode = this.firstNonBlank(
             this.asText(rawData[BOUNDARY_CODE_MANDATORY_COLUMN]),
             this.asText(rawData[BOUNDARY_CODE_COLUMN]),
@@ -1642,7 +1701,6 @@ export class TemplateClass {
             [WORKER_ID_COLUMN]: this.asText(rawData[WORKER_ID_COLUMN]),
             [USER_NAME_COLUMN]: this.asText(rawData[USER_NAME_COLUMN]),
             [USERNAME_COLUMN]: encryptedUsername ? decrypt(encryptedUsername) : "",
-            [PASSWORD_COLUMN]: encryptedPassword ? decrypt(encryptedPassword) : "",
             [BOUNDARY_COLUMN]: this.resolveBoundaryDisplayName(
                 this.asText(rawData[BOUNDARY_COLUMN]),
                 boundaryCode,
@@ -1844,34 +1902,6 @@ export class TemplateClass {
             [WORKER_SHEET, []],
             [MARKER_SHEET, withRoles(rowsBySheetName.get(MARKER_SHEET) || [])],
             [APPROVER_SHEET, withRoles(rowsBySheetName.get(APPROVER_SHEET) || [])],
-        ]);
-    }
-
-    private static pickCampaignNonWorkerFallbackRows(
-        rowsBySheetName: RowsBySheetName,
-        eligibleRegisterKeys: Set<string>,
-        requestingUsername: string
-    ): RowsBySheetName {
-        if (!eligibleRegisterKeys.size) {
-            return new Map<string, BulkRow[]>([
-                [WORKER_SHEET, []],
-                [MARKER_SHEET, []],
-                [APPROVER_SHEET, []],
-            ]);
-        }
-
-        const normalizedRequestingUsername = this.asText(requestingUsername).toUpperCase();
-        const includeRow = (row: BulkRow): boolean => {
-            const registerKey = this.rowRegisterKey(row);
-            if (!registerKey || !eligibleRegisterKeys.has(registerKey)) return false;
-            if (!normalizedRequestingUsername) return true;
-            return this.asText(row[USERNAME_COLUMN]).toUpperCase() !== normalizedRequestingUsername;
-        };
-
-        return new Map<string, BulkRow[]>([
-            [WORKER_SHEET, []],
-            [MARKER_SHEET, (rowsBySheetName.get(MARKER_SHEET) || []).filter(includeRow)],
-            [APPROVER_SHEET, (rowsBySheetName.get(APPROVER_SHEET) || []).filter(includeRow)],
         ]);
     }
 

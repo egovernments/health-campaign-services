@@ -30,7 +30,8 @@ jest.mock("../utils/logger", () => ({
 }));
 
 jest.mock("../api/coreApis", () => ({
-    searchBoundaryRelationshipData: jest.fn()
+    searchBoundaryRelationshipData: jest.fn(),
+    searchMDMSDataViaV2Api: jest.fn()
 }));
 
 jest.mock("../service/campaignManageService", () => ({
@@ -52,7 +53,7 @@ jest.mock("../utils/genericUtils", () => ({
 }));
 
 import { TemplateClass } from "../generateFlowClasses/attendanceRegisterUserBulkMapping-generateClass";
-import { searchBoundaryRelationshipData } from "../api/coreApis";
+import { searchBoundaryRelationshipData, searchMDMSDataViaV2Api } from "../api/coreApis";
 import { searchProjectTypeCampaignService } from "../service/campaignManageService";
 import { getRelatedDataWithCampaign } from "../utils/genericUtils";
 import { httpRequest } from "../utils/request";
@@ -683,7 +684,7 @@ describe("attendanceRegisterUserBulkMapping-generateClass", () => {
         )).toBe(true);
     });
 
-    it("prefills approver rows (but not marker rows) from campaign users when register staff is absent", async () => {
+    it("prefills worker, marker and approver rows from campaign users when register staff is absent", async () => {
         mockSearchCampaign.mockResolvedValue({
             CampaignDetails: [{
                 projectId: "prj-staff-empty",
@@ -758,7 +759,9 @@ describe("attendanceRegisterUserBulkMapping-generateClass", () => {
 
         expect(workerRows).toHaveLength(1);
         expect(workerRows[0].HCM_ADMIN_CONSOLE_USER_WORKER_ID).toBe("ind-worker");
-        expect(markerRows).toHaveLength(0);
+        expect(markerRows).toHaveLength(1);
+        expect(markerRows[0].HCM_ADMIN_CONSOLE_USER_WORKER_ID).toBe("ind-login");
+        expect(markerRows[0].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("01-05-2026");
         expect(approverRows).toHaveLength(1);
         expect(approverRows[0].HCM_ADMIN_CONSOLE_USER_WORKER_ID).toBe("ind-appr");
     });
@@ -2228,6 +2231,169 @@ describe("attendanceRegisterUserBulkMapping-generateClass", () => {
 
             const memberCalls = attendanceCalls().filter(([, , params]) => params?.includeAttendee === true);
             expect(memberCalls[0][2]).toMatchObject({ campaignNumber: "CMP-S" });
+        });
+    });
+
+    describe("campaign user candidates", () => {
+        const mockMdms = jest.mocked(searchMDMSDataViaV2Api);
+        const campaignUser = (id: string, username: string, role: string, boundary = "ADMIN") => ({
+            uniqueIdentifier: id,
+            uniqueIdAfterProcess: id,
+            type: "user",
+            data: {
+                HCM_ADMIN_CONSOLE_USER_WORKER_ID: id,
+                HCM_ADMIN_CONSOLE_USER_NAME: username,
+                UserName: username,
+                HCM_ADMIN_CONSOLE_USER_ROLE_MULTISELECT_1: role,
+                HCM_ADMIN_CONSOLE_BOUNDARY_CODE_MANDATORY: boundary,
+                HCM_ATTENDANCE_ATTENDEE_TEAM_CODE: "TEAM-X"
+            }
+        });
+        const register = (id: string, code: string, attendees: any[] = [], staff: any[] = []) => ({
+            id, serviceCode: code, name: code, localityCode: "ADMIN", attendees, staff
+        });
+        const routeHttp = (registers: any[], individuals: any[] = []) =>
+            mockHttpRequest.mockImplementation(async (url: string) => {
+                if (url.includes("/attendance/v1/_search")) return { attendanceRegister: registers } as any;
+                if (url.includes("individual/v1/_search")) return { Individual: individuals } as any;
+                return { attendanceRegister: [] } as any;
+            });
+        const generate = async () => TemplateClass.generate(
+            {},
+            { tenantId: "bednet", campaignId: "cmp-cand", requestInfo: {} },
+            {}
+        );
+        const rowsOf = (sheetMap: any, sheet: string) => sheetMap[sheet].data as Record<string, string>[];
+
+        beforeEach(() => {
+            mockMdms.mockReset();
+            mockBoundaryRelationship.mockResolvedValue(boundaryTree([{ code: "ADMIN", children: [] }]));
+            mockSearchCampaign.mockResolvedValue({
+                CampaignDetails: [{
+                    projectId: "prj-cand",
+                    campaignNumber: "CMP-CAND",
+                    startDate: Date.UTC(2026, 5, 1),
+                    endDate: Date.UTC(2026, 5, 30),
+                    boundaries: [{ code: "ADMIN" }]
+                }]
+            } as any);
+        });
+
+        const liveWorkers = [
+            { individualId: "ind-a", tag: "T1", enrollmentDate: Date.UTC(2026, 5, 2), denrollmentDate: null },
+            { individualId: "ind-b", tag: "T1", enrollmentDate: Date.UTC(2026, 5, 2), denrollmentDate: Date.UTC(2026, 5, 10) }
+        ];
+        const liveIndividuals = [
+            { id: "ind-a", name: { givenName: "A" }, userDetails: { username: "worker.a" } },
+            { id: "ind-b", name: { givenName: "B" }, userDetails: { username: "worker.b" } }
+        ];
+
+        it("adds a new campaign user with blank dates to a register that already has workers", async () => {
+            routeRelatedData([], [], [
+                campaignUser("cu-a", "worker.a", "DISTRIBUTOR"),
+                campaignUser("cu-b", "Worker.B", "DISTRIBUTOR"),
+                campaignUser("cu-new", "worker.new", "DISTRIBUTOR")
+            ]);
+            routeHttp([register("reg-1", "REG-1", liveWorkers)], liveIndividuals);
+
+            const workers = rowsOf(await generate(), WORKER_SHEET);
+
+            expect(workers).toHaveLength(3);
+            const byUser = Object.fromEntries(workers.map((row) => [row.UserName, row]));
+            expect(byUser["worker.a"].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).not.toBe("");
+            expect(byUser["worker.b"].HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("10-06-2026");
+            expect(byUser["worker.new"].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("");
+            expect(byUser["worker.new"].HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("");
+            expect(byUser["worker.new"].HCM_ATTENDANCE_ATTENDEE_TEAM_CODE).toBe("");
+        });
+
+        it("lists a new user under every register at the boundary, blank where mapped and prefilled where empty", async () => {
+            routeRelatedData([], [], [campaignUser("cu-new", "worker.new", "DISTRIBUTOR")]);
+            routeHttp([
+                register("reg-1", "REG-1", liveWorkers),
+                register("reg-2", "REG-2")
+            ], liveIndividuals);
+
+            const newRows = rowsOf(await generate(), WORKER_SHEET).filter((row) => row.UserName === "worker.new");
+
+            expect(newRows.map((row) => row.HCM_ATTENDANCE_REGISTER_CODE).sort()).toEqual(["REG-1", "REG-2"]);
+            const byRegister = Object.fromEntries(newRows.map((row) => [row.HCM_ATTENDANCE_REGISTER_CODE, row]));
+            expect(byRegister["REG-1"].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("");
+            expect(byRegister["REG-2"].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("01-06-2026");
+            expect(byRegister["REG-2"].HCM_ATTENDANCE_ATTENDEE_TEAM_CODE).toBe("TEAM-X");
+        });
+
+        it("leaves empty-register rows blank when prefillUnmappedRows is false", async () => {
+            mockMdms.mockResolvedValue({ mdms: [{ data: { id: "attendanceRegisterUserBulkMapping", prefillUnmappedRows: false } }] } as any);
+            routeRelatedData([], [], [
+                campaignUser("cu-w", "worker.w", "DISTRIBUTOR"),
+                campaignUser("cu-m", "marker.m", "TEAM_SUPERVISOR"),
+                campaignUser("cu-p", "approver.p", "PROXIMITY_SUPERVISOR")
+            ]);
+            routeHttp([register("reg-e", "REG-E")]);
+
+            const sheetMap = await generate();
+
+            for (const sheet of [WORKER_SHEET, MARKER_SHEET, APPROVER_SHEET]) {
+                const rows = rowsOf(sheetMap, sheet);
+                expect(rows).toHaveLength(1);
+                expect(rows[0].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("");
+                expect(rows[0].HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("");
+            }
+        });
+
+        it.each([
+            ["record missing", () => mockMdms.mockResolvedValue({ mdms: [] } as any)],
+            ["MDMS error", () => mockMdms.mockRejectedValue(new Error("down"))],
+            ["non-boolean value", () => mockMdms.mockResolvedValue({ mdms: [{ data: { prefillUnmappedRows: "no" } }] } as any)]
+        ])("prefills empty-register rows on all tabs when the flag is unusable (%s)", async (_label, arrange) => {
+            arrange();
+            routeRelatedData([], [], [
+                campaignUser("cu-w", "worker.w", "DISTRIBUTOR"),
+                campaignUser("cu-m", "marker.m", "TEAM_SUPERVISOR"),
+                campaignUser("cu-p", "approver.p", "PROXIMITY_SUPERVISOR")
+            ]);
+            routeHttp([register("reg-e", "REG-E")]);
+
+            const sheetMap = await generate();
+
+            for (const sheet of [WORKER_SHEET, MARKER_SHEET, APPROVER_SHEET]) {
+                const rows = rowsOf(sheetMap, sheet);
+                expect(rows).toHaveLength(1);
+                expect(rows[0].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("01-06-2026");
+            }
+        });
+
+        it("keeps the mapped marker and adds a new marker-role user with blank dates", async () => {
+            routeRelatedData([], [], [
+                campaignUser("cu-m1", "marker.one", "TEAM_SUPERVISOR"),
+                campaignUser("cu-m2", "marker.two", "TEAM_SUPERVISOR")
+            ]);
+            routeHttp([register("reg-1", "REG-1", [], [
+                { userId: "ind-m1", staffType: "OWNER", enrollmentDate: Date.UTC(2026, 5, 3), denrollmentDate: null }
+            ])], [
+                { id: "ind-m1", name: { givenName: "M1" }, userDetails: { username: "marker.one" } }
+            ]);
+
+            const markers = rowsOf(await generate(), MARKER_SHEET);
+            const byUser = Object.fromEntries(markers.map((row) => [row.UserName, row]));
+
+            expect(markers).toHaveLength(2);
+            expect(byUser["marker.one"].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).not.toBe("");
+            expect(byUser["marker.two"].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("");
+        });
+
+        it("never writes a Password field", async () => {
+            routeRelatedData([], [], [{
+                ...campaignUser("cu-w", "worker.w", "DISTRIBUTOR"),
+                data: { ...campaignUser("cu-w", "worker.w", "DISTRIBUTOR").data, Password: "secret" }
+            }]);
+            routeHttp([register("reg-e", "REG-E")]);
+
+            const workers = rowsOf(await generate(), WORKER_SHEET);
+
+            expect(workers).toHaveLength(1);
+            expect(workers[0]).not.toHaveProperty("Password");
         });
     });
 
