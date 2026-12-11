@@ -333,6 +333,30 @@ describe("searchDistributorsByDhService", () => {
             expect(result.DHDistributors[0].distributors).toHaveLength(1);
         });
 
+        it("lists a person once when a mapped row and a new-user row carry different display names", async () => {
+            givenUserRows([userRow("W-1", uuidFor(1), { data: { HCM_ADMIN_CONSOLE_USER_WORKER_ID: "W-1", UserName: "enc:dist.1" } })]);
+            givenWorkerRows([
+                workerRow({ HCM_ADMIN_CONSOLE_USER_WORKER_ID: "individual-1", HCM_ADMIN_CONSOLE_USER_NAME: "Profile Name", HCM_ATTENDANCE_REGISTER_CODE: "reg-a" }),
+                workerRow({ HCM_ADMIN_CONSOLE_USER_NAME: "Sheet Name", HCM_ATTENDANCE_REGISTER_CODE: "reg-b" })
+            ]);
+
+            const result = await searchDistributorsByDhService(buildRequest());
+
+            expect(result.DHDistributors[0].distributors).toHaveLength(1);
+            expect(result.DHDistributors[0].distributors[0].uuid).toBe(uuidFor(1));
+        });
+
+        it("still lists distinct people who share a display name", async () => {
+            givenWorkerRows([
+                workerRow({ HCM_ADMIN_CONSOLE_USER_NAME: "Same Name" }),
+                workerRow({ HCM_ADMIN_CONSOLE_USER_WORKER_ID: "W-2", UserName: "dist.2", HCM_ADMIN_CONSOLE_USER_NAME: "Same Name" })
+            ]);
+
+            const result = await searchDistributorsByDhService(buildRequest());
+
+            expect(result.DHDistributors[0].distributors).toHaveLength(2);
+        });
+
         it("falls back to HCM_ADMIN_CONSOLE_BOUNDARY_CODE and to the code as DH name", async () => {
             givenWorkerRows([
                 workerRow({ HCM_ADMIN_CONSOLE_BOUNDARY_CODE_MANDATORY: "", HCM_ADMIN_CONSOLE_BOUNDARY_CODE: DH_TWO, HCM_ADMIN_CONSOLE_BOUNDARY_NAME: "" }),

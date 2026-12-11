@@ -649,8 +649,13 @@ const searchDistributorsByDhService = async (request: any) => {
             distributorsByDh.set(dhCode, group);
         }
 
-        if (group.dedupe.has(dedupeKey)) continue;
+        const identityKeys = [uuid && `uuid:${uuid}`, userName && `user:${userName}`].filter(Boolean) as string[];
+        const alreadyListed = identityKeys.length > 0
+            ? identityKeys.some((key) => group!.dedupe.has(key))
+            : group.dedupe.has(dedupeKey);
+        if (alreadyListed) continue;
         group.dedupe.add(dedupeKey);
+        identityKeys.forEach((key) => group!.dedupe.add(key));
         group.distributors.push({ uuid, userName, name });
     }
 
