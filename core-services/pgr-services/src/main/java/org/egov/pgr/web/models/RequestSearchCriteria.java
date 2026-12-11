@@ -2,11 +2,13 @@ package org.egov.pgr.web.models;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.hibernate.validator.constraints.SafeHtml;
+import lombok.Setter;
+import org.egov.tracer.annotations.CustomSafeHtml;
 
 import java.util.Set;
 
@@ -16,7 +18,7 @@ import java.util.Set;
 @Builder
 public class RequestSearchCriteria {
 
-    @SafeHtml
+    @CustomSafeHtml
     @JsonProperty("tenantId")
     private String tenantId;
 
@@ -26,14 +28,18 @@ public class RequestSearchCriteria {
     @JsonProperty("serviceCode")
     private Set<String> serviceCode;
 
+    @CustomSafeHtml
+    @JsonProperty("hierarchyType")
+    private String hierarchyType;
+
     @JsonProperty("applicationStatus")
     private Set<String> applicationStatus;
 
-    @SafeHtml
+    @CustomSafeHtml
     @JsonProperty("mobileNumber")
     private String mobileNumber;
 
-    @SafeHtml
+    @CustomSafeHtml
     @JsonProperty("serviceRequestId")
     private String serviceRequestId;
 
@@ -73,6 +79,18 @@ public class RequestSearchCriteria {
     @JsonIgnore
     private Boolean isPlainSearch;
 
+    /**
+     * Uuid of the user whose complaints (as complainant or creator) the search is restricted to.
+     * Set by the server only: it has no setter, so it cannot be bound from the request params.
+     */
+    @JsonIgnore
+    @Setter(AccessLevel.NONE)
+    private String restrictedToUserId;
+
+    public void restrictToUser(String userUuid){
+        this.restrictedToUserId = userUuid;
+    }
+
 
     public enum SortOrder {
         ASC,
@@ -85,7 +103,7 @@ public class RequestSearchCriteria {
         serviceRequestId
     }
 
-    @SafeHtml
+    @CustomSafeHtml
     @JsonProperty("accountId")
     private String accountId;
 

@@ -1,10 +1,13 @@
 package org.egov.servicerequest.service;
 
+import org.egov.common.exception.InvalidTenantIdException;
 import org.egov.servicerequest.config.Configuration;
 import org.egov.servicerequest.kafka.Producer;
 import org.egov.servicerequest.repository.ServiceDefinitionRequestRepository;
+import org.egov.servicerequest.util.TenantAccessUtil;
 import org.egov.servicerequest.validators.ServiceDefinitionRequestValidator;
 import org.egov.servicerequest.web.models.ServiceDefinition;
+import org.egov.servicerequest.web.models.ServiceDefinitionCriteria;
 import org.egov.servicerequest.web.models.ServiceDefinitionRequest;
 import org.egov.servicerequest.web.models.ServiceDefinitionSearchRequest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,9 +35,12 @@ public class ServiceDefinitionRequestService {
     @Autowired
     private Configuration config;
 
-    public ServiceDefinition createServiceDefinition(ServiceDefinitionRequest serviceDefinitionRequest) {
+    public ServiceDefinition createServiceDefinition(ServiceDefinitionRequest serviceDefinitionRequest) throws InvalidTenantIdException {
 
         ServiceDefinition serviceDefinition = serviceDefinitionRequest.getServiceDefinition();
+
+        // Validate that the user has access to the tenant of the request
+        TenantAccessUtil.validateTenantAccess(serviceDefinitionRequest.getRequestInfo(), serviceDefinition.getTenantId());
 
         // Validate incoming service definition request
         serviceDefinitionRequestValidator.validateServiceDefinitionRequest(serviceDefinitionRequest);
@@ -43,7 +49,7 @@ public class ServiceDefinitionRequestService {
         enrichmentService.enrichServiceDefinitionRequest(serviceDefinitionRequest);
 
         // Producer statement to emit service definition to kafka for persisting
-        producer.push(config.getServiceDefinitionCreateTopic(), serviceDefinitionRequest);
+        producer.push(serviceDefinition.getTenantId(), config.getServiceDefinitionCreateTopic(), serviceDefinitionRequest);
 
         // Restore attribute values to the type in which it was sent in service definition request
         enrichmentService.setAttributeDefinitionValuesBackToNativeState(serviceDefinition);
@@ -51,7 +57,11 @@ public class ServiceDefinitionRequestService {
         return serviceDefinition;
     }
 
-    public List<ServiceDefinition> searchServiceDefinition(ServiceDefinitionSearchRequest serviceDefinitionSearchRequest){
+    public List<ServiceDefinition> searchServiceDefinition(ServiceDefinitionSearchRequest serviceDefinitionSearchRequest) throws InvalidTenantIdException {
+
+        // Validate that the user has access to the tenant of the request
+        ServiceDefinitionCriteria criteria = serviceDefinitionSearchRequest.getServiceDefinitionCriteria();
+        TenantAccessUtil.validateTenantAccess(serviceDefinitionSearchRequest.getRequestInfo(), criteria == null ? null : criteria.getTenantId());
 
         List<ServiceDefinition> listOfServiceDefinitions = serviceDefinitionRequestRepository.getServiceDefinitions(serviceDefinitionSearchRequest);
 
@@ -66,9 +76,24 @@ public class ServiceDefinitionRequestService {
         return listOfServiceDefinitions;
     }
 
-    public ServiceDefinition updateServiceDefinition(ServiceDefinitionRequest serviceDefinitionRequest) {
+    public ServiceDefinition updateServiceDefinition(ServiceDefinitionRequest serviceDefinitionRequest) throws InvalidTenantIdException {
 
-        // TO DO
+        ServiceDefinition serviceDefinition = serviceDefinitionRequest.getServiceDefinition();
+
+        // Validate that the user has access to the tenant of the request
+        TenantAccessUtil.validateTenantAccess(serviceDefinitionRequest.getRequestInfo(), serviceDefinition.getTenantId());
+
+        //Validate incoming service definition request
+        ServiceDefinition definitionFromDb = serviceDefinitionRequestValidator.validateUpdateRequest(serviceDefinitionRequest);
+
+        //Enrich incoming service definition request
+        enrichmentService.enrichServiceDefinitionUpdateRequest(serviceDefinitionRequest, definitionFromDb);
+
+        // Producer statement to emit service definition to kafka for persisting
+        producer.push(definitionFromDb.getTenantId(), config.getServiceDefinitionUpdateTopic(), serviceDefinitionRequest);
+
+        // Restore attribute values to the type in which it was sent in service definition request
+        enrichmentService.setAttributeDefinitionValuesBackToNativeState(serviceDefinition);
 
         return serviceDefinitionRequest.getServiceDefinition();
     }
