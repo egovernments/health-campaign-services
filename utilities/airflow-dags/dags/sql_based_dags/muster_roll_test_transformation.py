@@ -7,7 +7,7 @@ flatten + write runs inside ClickHouse as one INSERT ... SELECT per slice
 <database>.muster_roll_entity_sql_test, never to muster_roll_entity.
 Entity name `muster_roll_test` (dag_id muster_roll_test_transformation).
 
-Known differences from muster_roll_transformation.py (all deliberate)
+Known differences from the Python muster_roll_transformation.py (all deliberate)
     - stg_muster_roll is read with FINAL (the Python DAG reads every version and
       relies on the silver table's own ReplacingMergeTree to collapse them).
     - The two user -> project bridges take, per staff row, the NEWEST version and
@@ -210,6 +210,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     *[(column, f"levels.{column}") for column in LEVEL_COLUMNS],
     ("hierarchy_type", "if(joined.boundary_code != '', joined.hierarchy_type, '')"),
     ("project_id", "joined.project_id"),

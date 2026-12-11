@@ -10,7 +10,7 @@ Entity name `project_test` (dag_id project_test_transformation).
 Measurements and design rationale: airflow_dags/PROJECTION_COMPARISON_REPORT.md,
 section 7 (this was the first SQL-side twin; 35 min -> 12 min on unified-dev).
 
-Known differences from project_transformation.py (all deliberate)
+Known differences from the Python project_transformation.py (all deliberate)
     - stg_project_address and stg_project_target are read WITHOUT FINAL through
       14's prj_by_project projections and deduplicated with argMax on their own
       version columns, which yields exactly the rows FINAL would.
@@ -114,6 +114,7 @@ def joined_rows_sql(f: ProjectSliceFilter) -> str:
         project.project_number       AS project_number,
         project.reference_id         AS reference_id,
         project.created_by           AS created_by,
+        project.last_modified_by     AS last_modified_by,
         project.created_time         AS created_time,
         project.last_modified_time   AS last_modified_time,
         project.project_sub_type     AS project_sub_type,
@@ -189,7 +190,9 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("tenant_id", "joined.tenant_id"),
     ("project_number", "joined.project_number"),
     ("reference_id", "joined.reference_id"),
+    # server auditDetails (no phone audit trail in the source)
     ("created_by", "joined.created_by"),
+    ("last_modified_by", "joined.last_modified_by"),
     ("created_time", "joined.created_time"),
     ("last_modified_time", "joined.last_modified_time"),
     ("project_beneficiary_type", "JSONExtractString(joined.additional_details, 'projectType', 'beneficiaryType')"),

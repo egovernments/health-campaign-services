@@ -12,7 +12,7 @@ project beneficiary -> individual, and the user -> project bridge); here they
 are four slice-bounded joins in the one statement, each collapsed to one row
 per key the way the Python DAG's `ORDER BY id ASC LIMIT 1 BY <key>` does.
 
-Known differences from side_effect_transformation.py (all deliberate)
+Known differences from the Python side_effect_transformation.py (all deliberate)
     - stg_side_effect is read with FINAL (the Python DAG reads every version).
     - The task, beneficiary and individual sides take each row's newest version
       before picking the lowest id per key (the Python DAG picks the lowest id
@@ -302,6 +302,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     ("user_address", "users.user_address"),
     ("task_dates", "toDate32(fromUnixTimestamp64Milli(joined.client_last_modified_time, 'UTC'))"),
     ("synced_date", "toDate32(fromUnixTimestamp64Milli(joined.last_modified_time, 'UTC'))"),

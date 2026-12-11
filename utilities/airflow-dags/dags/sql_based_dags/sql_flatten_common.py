@@ -32,9 +32,12 @@ Conventions (see the four original twins for the history)
       client.query(), which both driver versions support.
     - Silver columns are declared once per entity as (column, expression)
       pairs; both halves of the INSERT are generated from that list.
-    - Tables are named WITHOUT a database; `table()` prefixes the database from
-      the Airflow Variable `sql_test_database` (default `analytics`), so the
-      same twins can run against a copy of the data in another database.
+    - Tables are named WITHOUT a database; `table()` prefixes one of two
+      databases, each from an Airflow Variable: bronze `stg_*` tables are read
+      from `sql_test_database` (default `analytics`); every other table -- the
+      `*_sql_test` targets and the silver tables they copy their structure
+      from -- is in `sql_test_silver_database` (default `analytics_uniform_test`).
+      So the twins read live bronze and write only to the test database.
     - A query with FINAL never uses a projection: join sides that are looked up
       by a non-primary key are argMax subqueries over the projections in
       ClickHouse_ddl/14, 16, 17 and 18; sides looked up by their own primary
@@ -69,8 +72,13 @@ from egov_api_utils import (  # noqa: E402
 
 log = logging.getLogger(__name__)
 
+# Bronze stg_* tables are read from this database...
 DATABASE_VARIABLE = "sql_test_database"
 DEFAULT_DATABASE = "analytics"
+# ...and the *_sql_test targets (plus the silver tables they mirror) live in this one.
+SILVER_DATABASE_VARIABLE = "sql_test_silver_database"
+DEFAULT_SILVER_DATABASE = "analytics_uniform_test"
+BRONZE_TABLE_PREFIX = "stg_"
 # One chunk size for every entity, shared with the Python DAGs (same Variable,
 # same default).
 SLICE_SIZE_VARIABLE = "bronze_to_silver_chunk_size"
@@ -97,7 +105,7 @@ class SliceTooLarge(AirflowFailException):
 
 LEVEL_COLUMNS = [f"level_{ordinal}_code" for ordinal in BOUNDARY_LEVEL_ORDINALS]
 BOUNDARY_LEVELS_COLUMNS = ["tenant_id", "hierarchy_type", "boundary_code", *LEVEL_COLUMNS]
-USER_INFO_COLUMNS = ["tenant_id", "user_id", "user_name", "name_of_user", "role", "user_address"]
+USER_INFO_COLUMNS = ["tenant_id", "user_id", "user_name", "name_of_user", "role", "joined_role", "user_address"]
 
 # Per-slice INSERT ... SELECT. All join sides are slice-filtered, so these are
 # guards, not tuning: fail loudly rather than lean on the pod's memory limit.
@@ -138,18 +146,23 @@ BUILD_DAGS = True
 # Database prefix
 # =============================================================================
 
-_database = DEFAULT_DATABASE
+_database = DEFAULT_DATABASE                # bronze stg_* tables (read only)
+_silver_database = DEFAULT_SILVER_DATABASE  # *_sql_test targets and the silver tables they mirror
 
 
-def set_database(name: str) -> None:
-    """Called once per task run with the `sql_test_database` Variable."""
-    global _database
+def set_database(name: str, silver_name: str) -> None:
+    """Called once per task run with the `sql_test_database` (bronze) and
+    `sql_test_silver_database` (targets) Variables."""
+    global _database, _silver_database
     _database = name
+    _silver_database = silver_name
 
 
 def table(name: str) -> str:
-    """`<database>.<name>` for an unqualified bronze/silver table name."""
-    return f"{_database}.{name}"
+    """`<database>.<name>` for an unqualified table name: bronze `stg_*` tables
+    in the bronze database, every other table in the silver test database."""
+    database = _database if name.startswith(BRONZE_TABLE_PREFIX) else _silver_database
+    return f"{database}.{name}"
 
 
 # =============================================================================
@@ -458,11 +471,22 @@ def address_join_sql(where: str, on_id_expr: str, on_tenant_expr: str, alias: st
 
 def json_string_sql(text_expr: str) -> str:
     """JSON string token for a String expression: quotes and escapes `\\`, `"`
-    and the control characters json.dumps escapes by short name."""
+    and the control characters json.dumps escapes by short name, then any other
+    control character below 0x20 (e.g. the GS1 separator 0x1D in scanned net
+    codes) as `\\u00xx`, as json.dumps does. Without that the token is invalid
+    JSON and JSONExtractString returns ''. Strings without such a character
+    come out unchanged."""
     escaped = text_expr
     for raw, escape in (("\\", "\\\\"), ('"', '\\"'), ("\n", "\\n"), ("\r", "\\r"),
                         ("\t", "\\t"), ("\b", "\\b"), ("\f", "\\f")):
         escaped = f"replaceAll({escaped}, {sql_string_literal(raw)}, {sql_string_literal(escape)})"
+    control_chars = sql_string_literal(r"[\x00-\x1f]")
+    unicode_prefix = sql_string_literal(r"\u00")
+    escaped = (
+        f"arrayElement(arrayMap(s -> if(match(s, {control_chars}), "
+        f"arrayStringConcat(arrayMap(c -> if(c < ' ', concat({unicode_prefix}, lower(hex(c))), c), "
+        f"splitByString('', s))), s), [{escaped}]), 1)"
+    )
     return f"concat('\"', {escaped}, '\"')"
 
 
@@ -553,9 +577,10 @@ def json_object_sql(pairs_expr: str, drop_null_values: bool = False) -> str:
     )
 
 
-# Element type of campaign_field_rows_sql: (key, value_type, value_string, value_number, value_date, value_bool);
-# the value_* columns that don't apply are NULL and take their DDL DEFAULT on insert
-CAMPAIGN_FIELD_TUPLE_TYPE = "Tuple(String, String, Nullable(String), Nullable(Float64), Nullable(Date32), Nullable(Bool))"
+# Element type of campaign_field_rows_sql: (key, value_type, value_string, value_number, value_date, value_bool,
+# value_array); the value_* columns that don't apply are NULL and take their DDL DEFAULT on insert (an Array
+# can't be Nullable, so value_array is sent as [], which is its DEFAULT)
+CAMPAIGN_FIELD_TUPLE_TYPE = "Tuple(String, String, Nullable(String), Nullable(Float64), Nullable(Date32), Nullable(Bool), Array(String))"
 # a plain number: no leading zero (so "03" or a phone "0981..." stay text), optional fraction / exponent
 PLAIN_NUMBER_REGEX = "^-?(0|[1-9][0-9]*)(\\\\.[0-9]+)?([eE][-+]?[0-9]+)?$"
 # Float64 holds at most 15 significant digits exactly; longer INTEGER text (numeric ids) stays text
@@ -570,12 +595,14 @@ def campaign_field_rows_sql(pairs_expr: str) -> str:
     keys and null values are left out.
 
     Each value is typed here so readers never cast: exactly one value_* column
-    holds it, named by value_type, and the other three are NULL, so the insert
-    stores their DDL DEFAULT ('NOT_APPLICABLE', 0, 1970-01-01, false; needs
-    insert_null_as_default, pinned in CLICKHOUSE_INSERT_SETTINGS). First matching rule wins, on the
-    value's text (JSON strings unquoted):
+    holds it, named by value_type, and the other four are NULL (value_array: [])
+    so the insert stores their DDL DEFAULT ('NOT_APPLICABLE', 0, 1970-01-01, false,
+    []; needs insert_null_as_default, pinned in CLICKHOUSE_INSERT_SETTINGS). First
+    matching rule wins, on the value's text (JSON strings unquoted):
       true / false (any case)                        -> bool
-      a JSON object or array                         -> string (its JSON text)
+      a JSON array, or a string holding one          -> array (one text per element: strings
+                                                        unquoted, others their JSON text)
+      a JSON object, or other text starting with [   -> string (its text)
       a plain number, no leading zero (integers: <= 15 digits) -> number
       a JSON string YYYY-MM-DD that is a real date   -> date
       anything else (zero-padded text, datetime text, epoch-ms stays a number) -> string
@@ -596,6 +623,8 @@ def campaign_field_rows_sql(pairs_expr: str) -> str:
     with_type = (
         "arrayMap(field -> (field.1, field.3, multiIf("
         "lower(field.3) IN ('true', 'false'), 'bool', "
+        # the unquoted text, so a stringified array counts too; invalid '[' text falls to the next rule
+        "startsWith(field.3, '[') AND isValidJSON(field.3), 'array', "
         "startsWith(field.2, '{') OR startsWith(field.2, '['), 'string', "
         # the digit cap applies to integers only (long numeric ids); a decimal is approximate in Float64 anyway
         f"match(field.3, '{PLAIN_NUMBER_REGEX}') AND (match(field.3, '[.eE]') "
@@ -610,7 +639,10 @@ def campaign_field_rows_sql(pairs_expr: str) -> str:
         "if(typed_field.3 = 'string', typed_field.2, NULL), "
         "if(typed_field.3 = 'number', toFloat64OrZero(typed_field.2), NULL), "
         "if(typed_field.3 = 'date', toDate32OrNull(typed_field.2), NULL), "
-        f"if(typed_field.3 = 'bool', toBool(lower(typed_field.2) = 'true'), NULL)), {with_type})"
+        "if(typed_field.3 = 'bool', toBool(lower(typed_field.2) = 'true'), NULL), "
+        "if(typed_field.3 = 'array', arrayMap(element -> if(startsWith(element, '\"'), "
+        "JSONExtractString(concat('[', element, ']'), 1), element), JSONExtractArrayRaw(typed_field.2)), [])), "
+        f"{with_type})"
     )
     return f"arrayMap(all_pairs -> {typed}, [{pairs_expr}])[1]"
 
@@ -738,7 +770,7 @@ def _resolve_user_rows(key_rows: list[tuple]) -> list[list[str]]:
     # user already carries USERNAME = its uuid (egov_api_utils._not_found_user_info).
     return [
         [tenant_id, user_id, str(info.get("USERNAME") or ""), str(info.get("NAME") or ""),
-         str(info.get("ROLE") or ""), str(info.get("CITY") or "")]
+         str(info.get("ROLE") or ""), str(info.get("JOINED_ROLE") or ""), str(info.get("CITY") or "")]
         for (tenant_id, user_id), info in resolved.items()
     ]
 
@@ -808,8 +840,10 @@ def lookup_map_sql(lookup: Lookup, values_sql: str, tenant_literal: str) -> str:
 def _resolve_user_info_json_rows(key_rows: list[tuple]) -> list[list[str]]:
     import json
     resolved = resolve_user_info({(tenant_id, user_id) for tenant_id, user_id in key_rows})
-    # the whole info dict as json.dumps text (USERNAME, NAME, ROLE, ID, CITY; nulls kept)
-    return [[tenant_id, user_id, json.dumps(info)] for (tenant_id, user_id), info in resolved.items()]
+    # the whole info dict as json.dumps text (USERNAME, NAME, ROLE, ID, CITY; nulls kept) -- JOINED_ROLE left
+    # out so attendees_info stays exactly as before (it is only for the joined_role columns)
+    return [[tenant_id, user_id, json.dumps({k: v for k, v in info.items() if k != "JOINED_ROLE"})]
+            for (tenant_id, user_id), info in resolved.items()]
 
 
 def user_info_json_lookup(keys_sql: Callable[[SliceFilter], str], alias: str) -> Lookup:
@@ -1019,8 +1053,8 @@ def write_slice_with_campaign_fields(spec: EntitySpec, target: SilverTarget, cli
         client.command(
             f"""
 INSERT INTO {table(target.child_test_table)}
-    (id, key, value_type, value_string, value_number, value_date, value_bool, tenant_id, campaign_number, last_modified_time)
-SELECT id, campaign_field.1, campaign_field.2, campaign_field.3, campaign_field.4, campaign_field.5, campaign_field.6,
+    (id, key, value_type, value_string, value_number, value_date, value_bool, value_array, tenant_id, campaign_number, last_modified_time)
+SELECT id, campaign_field.1, campaign_field.2, campaign_field.3, campaign_field.4, campaign_field.5, campaign_field.6, campaign_field.7,
        tenant_id, campaign_number, {target.campaign_version_column}
 FROM {SLICE_ROWS_TABLE}
 ARRAY JOIN campaign_fields AS campaign_field""",
@@ -1028,6 +1062,20 @@ ARRAY JOIN campaign_fields AS campaign_field""",
         )
     finally:
         client.command(f"DROP TEMPORARY TABLE IF EXISTS {SLICE_ROWS_TABLE}")
+
+
+def create_test_tables(spec: EntitySpec, client, truncate: bool) -> None:
+    """Test targets mirror their silver tables (columns, engine, ORDER BY,
+    indexes) so the two can be diffed. Both live in the silver test database."""
+    for target in spec.targets:
+        sources = [(target.test_table, target.silver_table)]
+        if target.child_table:
+            sources.append((target.child_test_table, target.child_table))
+        for test_table, source_table in sources:
+            client.command(f"CREATE TABLE IF NOT EXISTS {table(test_table)} AS {table(source_table)}")
+            if truncate:
+                client.command(f"TRUNCATE TABLE {table(test_table)}")
+                log.info("%s: truncated %s", spec.dag_id, table(test_table))
 
 
 def render_lookup_values(spec: EntitySpec, lookup: Lookup, rows: list[list[str]]) -> str:
@@ -1042,20 +1090,6 @@ def render_lookup_values(spec: EntitySpec, lookup: Lookup, rows: list[list[str]]
 # =============================================================================
 # ClickHouse calls
 # =============================================================================
-
-def create_test_tables(spec: EntitySpec, client, truncate: bool) -> None:
-    """Test targets mirror their silver tables (columns, engine, ORDER BY,
-    indexes) so the two can be diffed."""
-    for target in spec.targets:
-        sources = [(target.test_table, target.silver_table)]
-        if target.child_table:
-            sources.append((target.child_test_table, target.child_table))
-        for test_table, source_table in sources:
-            client.command(f"CREATE TABLE IF NOT EXISTS {table(test_table)} AS {table(source_table)}")
-            if truncate:
-                client.command(f"TRUNCATE TABLE {table(test_table)}")
-                log.info("%s: truncated %s", spec.dag_id, table(test_table))
-
 
 def plan_slices(spec: EntitySpec, client, window: TimeWindow, slice_size: int) -> list[Slice]:
     """Splits the window into per-tenant id ranges of <= slice_size distinct
@@ -1251,7 +1285,8 @@ def run_transformation(spec: EntitySpec, time_window: dict) -> None:
     (AirflowFailException), which a re-run would hit again."""
     window = TimeWindow.from_task_output(time_window)
     slice_size = int(Variable.get(SLICE_SIZE_VARIABLE, default_var=DEFAULT_SLICE_SIZE))
-    set_database(Variable.get(DATABASE_VARIABLE, default_var=DEFAULT_DATABASE))
+    set_database(Variable.get(DATABASE_VARIABLE, default_var=DEFAULT_DATABASE),
+                 Variable.get(SILVER_DATABASE_VARIABLE, default_var=DEFAULT_SILVER_DATABASE))
 
     client = get_clickhouse_client()
     create_test_tables(spec, client, window.truncate_target)
@@ -1259,8 +1294,8 @@ def run_transformation(spec: EntitySpec, time_window: dict) -> None:
     planning_started = time.monotonic()
     slices = plan_slices(spec, client, window, slice_size)
     log.info(
-        "%s: %d slices (slice_size=%d) for [%s, %s) in database %s, planned in %.2fs",
-        spec.dag_id, len(slices), slice_size, window.start, window.end, _database,
+        "%s: %d slices (slice_size=%d) for [%s, %s), bronze from %s, writing to %s, planned in %.2fs",
+        spec.dag_id, len(slices), slice_size, window.start, window.end, _database, _silver_database,
         time.monotonic() - planning_started,
     )
     if not slices:

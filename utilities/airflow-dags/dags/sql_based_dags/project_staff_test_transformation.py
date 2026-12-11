@@ -7,7 +7,7 @@ the flatten + write runs inside ClickHouse as one INSERT ... SELECT per slice
 <database>.project_staff_entity_sql_test, never to project_staff_entity.
 Entity name `project_staff_test` (dag_id project_staff_test_transformation).
 
-Known differences from project_staff_transformation.py (all deliberate)
+Known differences from the Python project_staff_transformation.py (all deliberate)
     - stg_project_staff is read with FINAL (the Python DAG reads every version).
     - stg_project is read with FINAL and stg_project_address through 14's
       prj_by_project as one boundary per project (the Python DAG joins both
@@ -81,7 +81,9 @@ def joined_rows_sql(f: ProjectStaffSliceFilter) -> str:
         staff_row.staff_id              AS staff_id,
         staff_row.is_deleted            AS is_deleted,
         staff_row.created_by            AS created_by,
+        staff_row.last_modified_by      AS last_modified_by,
         staff_row.created_time          AS created_time,
+        staff_row.last_modified_time    AS last_modified_time,
         project.additional_details      AS project_additional_details,
         project.project_type            AS project_type,
         project.project_type_id         AS project_type_id,
@@ -136,10 +138,14 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("name_of_user", "users.name_of_user"),
     ("user_address", "users.user_address"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     ("boundary_code", "joined.boundary_code"),
     ("is_deleted", "joined.is_deleted"),
+    # server auditDetails (no phone audit trail in the source)
     ("created_by", "joined.created_by"),
+    ("last_modified_by", "joined.last_modified_by"),
     ("created_time", "joined.created_time"),
+    ("last_modified_time", "joined.last_modified_time"),
     # the PROJECT's day range and cycle/dose blob, as Java reads them off the project
     ("task_dates", json_string_array_sql("task_date_list")),
     ("additional_details", "cycle_dose_json"),

@@ -7,7 +7,7 @@ flatten + write runs inside ClickHouse as one INSERT ... SELECT per slice
 <database>.hf_referral_entity_sql_test, never to hf_referral_entity.
 Entity name `hf_referral_test` (dag_id hf_referral_test_transformation).
 
-Known differences from hf_referral_transformation.py (all deliberate)
+Known differences from the Python hf_referral_transformation.py (all deliberate)
     - stg_hf_referral is read with FINAL (the Python DAG reads every version and
       relies on the silver table's own ReplacingMergeTree to collapse them).
     - stg_project_address is read through 14's prj_by_project as one boundary
@@ -177,6 +177,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("additional_fields", "joined.additional_details"),
     ("user_name", "users.user_name"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     ("user_address", "users.user_address"),
     *[(column, f"levels.{column}") for column in LEVEL_COLUMNS],
     ("hierarchy_type", "if(joined.lookup_boundary_code != '', joined.hierarchy_type, '')"),

@@ -7,7 +7,7 @@ per slice (see sql_flatten_common.py for how a run works). Writes to
 <database>.attendance_log_entity_sql_test, never to attendance_log_entity.
 Entity name `attendance_log_test`.
 
-Known differences from attendance_log_transformation.py (all deliberate)
+Known differences from the Python attendance_log_transformation.py (all deliberate)
     - stg_attendance_log is read with FINAL (the Python DAG reads every version).
     - The two user -> project bridges (created_by for the boundary, last_modified_by
       for the project trailer) take the newest version of each staff row and drop
@@ -134,6 +134,10 @@ def joined_rows_sql(f: AttendanceLogSliceFilter) -> str:
         log.last_modified_by                AS last_modified_by,
         log.created_time                    AS created_time,
         log.last_modified_time              AS last_modified_time,
+        log.client_created_by               AS client_created_by,
+        log.client_last_modified_by         AS client_last_modified_by,
+        log.client_created_time             AS client_created_time,
+        log.client_last_modified_time       AS client_last_modified_time,
         log.tenant_id                       AS tenant_id,
         individual.user_uuid                AS user_uuid,
         register.name                       AS register_name,
@@ -203,15 +207,22 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("status", "joined.status"),
     ("document_ids", "''"),    # List<Document> not modelled in bronze
     ("log_additional_details", "joined.additional_details"),
+    # no prefix = server auditDetails (last_modified_time is the version), client_* = the phone's
+    # clientAuditDetails -- the rule every silver table follows
     ("created_by", "joined.created_by"),
     ("last_modified_by", "joined.last_modified_by"),
     ("created_time", "joined.created_time"),
     ("last_modified_time", "joined.last_modified_time"),
+    ("client_created_by", "joined.client_created_by"),
+    ("client_last_modified_by", "joined.client_last_modified_by"),
+    ("client_created_time", "joined.client_created_time"),
+    ("client_last_modified_time", "joined.client_last_modified_time"),
     ("attendance_taker_user_name", "taker_users.user_name"),
     ("attendance_taker_name_of_user", "taker_users.name_of_user"),
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "taker_users.role"),   # the taker's role, never the attendee's (per Java)
+    ("joined_role", "taker_users.joined_role"),
     ("attendance_time", "attendance_time"),
     ("register_service_code", "joined.register_service_code"),
     ("register_name", "joined.register_name"),

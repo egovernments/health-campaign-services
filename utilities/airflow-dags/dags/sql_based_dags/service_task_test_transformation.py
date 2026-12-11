@@ -8,7 +8,7 @@ how a run works). Writes to <database>.service_task_entity_sql_test AND
 <database>.service_task_attribute_entity_sql_test, never to the real tables.
 Entity name `service_task_test` (dag_id service_task_test_transformation).
 
-Known differences from service_task_transformation.py (all deliberate)
+Known differences from the Python service_task_transformation.py (all deliberate)
     - stg_service is read with FINAL (the Python DAG reads every version).
     - The project resolved BY NAME (for services without an account_id) is the
       lowest project id per name through 14's prj_by_name, as the Python DAG's
@@ -58,7 +58,7 @@ from sql_flatten_common import (  # noqa: E402
 #   boundary-service response     levels           (tenant_id, hierarchy_type, boundary_code)           level_one_code .. level_nine_code
 #   user-service response         users            (tenant_id, created_by)                              user_name, name_of_user, role, user_address
 #
-# Second target, service_task_attribute_entity_sql_test:
+# Second target, service_task_attribute_entity:
 #   stg_service_attribute_value   attribute        attribute.reference_id IN the slice's service ids    every column; `value` unwrapped from its
 #                                                  (14's prj_by_reference; no tenant_id column)          {"value": ...} wrapper
 
@@ -181,14 +181,18 @@ def helper_expressions(f: ServiceTaskSliceFilter) -> list[tuple[str, str]]:
 # (silver column, SQL expression) in service_task_entity's column order.
 SILVER_COLUMNS: list[tuple[str, str]] = [
     ("id", "joined.id"),
+    # server auditDetails (no phone audit trail in the source)
     ("created_time", "joined.created_time"),
     ("created_by", "joined.created_by"),
+    ("last_modified_by", "joined.last_modified_by"),
+    ("last_modified_time", "joined.last_modified_time"),
     ("supervisor_level", "joined.code_parts[3]"),
     ("checklist_name", "joined.code_parts[2]"),
     ("service_definition_id", "joined.service_def_id"),
     ("user_name", "users.user_name"),
     ("name_of_user", "users.name_of_user"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     ("user_address", "users.user_address"),
     *[(column, f"levels.{column}") for column in LEVEL_COLUMNS],
     ("hierarchy_type", "if(joined.boundary_code != '', joined.hierarchy_type, '')"),

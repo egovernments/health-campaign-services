@@ -7,7 +7,7 @@ flatten + write runs inside ClickHouse as one INSERT ... SELECT per slice
 <database>.device_token_entity_sql_test, never to device_token_entity.
 Entity name `device_token_test` (dag_id device_token_test_transformation).
 
-Known differences from device_token_transformation.py (all deliberate)
+Known differences from the Python device_token_transformation.py (all deliberate)
     - stg_device_tokens is read with FINAL (the Python DAG reads every version).
       Its sort key is (id) alone, so the slice's tenant filter does not prune;
       the table is small.
@@ -143,6 +143,7 @@ SILVER_COLUMNS: list[tuple[str, str]] = [
     ("user_roles", "joined.user_roles"),
     ("user_name", "users.user_name"),
     ("role", "users.role"),
+    ("joined_role", "users.joined_role"),
     *[(column, f"levels.{column}") for column in LEVEL_COLUMNS],
     ("hierarchy_type", "if(joined.boundary_code != '', joined.hierarchy_type, '')"),
     # both dates from the SERVER last_modified_time (no client audit trail on this entity)
