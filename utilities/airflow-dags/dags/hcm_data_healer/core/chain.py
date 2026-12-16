@@ -210,7 +210,7 @@ def recover_chain(cfg, output_root, log=None, progress=None, ts=None):
         "query": {"bool": {"must": [
             {"term":  {"Data.household.tenantId.keyword": tenant}},
             {"term":  {"Data.household.isDeleted": False}},
-            {"range": {"Data.household.auditDetails.createdTime": {"gte": gte_ms, "lte": lte_ms}}},
+            {"range": {"Data.household.clientAuditDetails.createdTime": {"gte": gte_ms, "lte": lte_ms}}},  # phone created time
         ]}},
         "_source": ["Data.household.clientReferenceId",
                     "Data.household.address.localityCode.code"],
@@ -245,7 +245,7 @@ def recover_chain(cfg, output_root, log=None, progress=None, ts=None):
         "query": {"bool": {"must": [
             {"term":  {"Data.householdMember.tenantId.keyword": tenant}},
             {"term":  {"Data.householdMember.isDeleted": False}},
-            {"range": {"Data.householdMember.auditDetails.createdTime": {"gte": gte_ms, "lte": lte_ms}}},
+            {"range": {"Data.householdMember.clientAuditDetails.createdTime": {"gte": gte_ms, "lte": lte_ms}}},  # phone created time
         ]}},
         "_source": ["Data.householdMember.clientReferenceId",
                     "Data.householdMember.householdClientReferenceId",
@@ -268,7 +268,7 @@ def recover_chain(cfg, output_root, log=None, progress=None, ts=None):
         "query": {"bool": {"must": [
             {"term":  {"tenantId.keyword": tenant}},
             {"term":  {"isDeleted": False}},
-            {"range": {"auditDetails.createdTime": {"gte": gte_ms, "lte": lte_ms}}},  # @timestamp changes on re-index
+            {"range": {"clientAuditDetails.createdTime": {"gte": gte_ms, "lte": lte_ms}}},  # phone created time
         ]}},
         "_source": ["clientReferenceId"],
     }
@@ -293,7 +293,7 @@ def recover_chain(cfg, output_root, log=None, progress=None, ts=None):
         "query": {"bool": {"must": [
             {"term":  {"tenantId.keyword": tenant}},
             {"term":  {"isDeleted": False}},
-            {"range": {"auditDetails.createdTime": {"gte": gte_ms, "lte": lte_ms}}},  # @timestamp changes on re-index
+            {"range": {"clientAuditDetails.createdTime": {"gte": gte_ms, "lte": lte_ms}}},  # phone created time
         ]}},
         "_source": ["clientReferenceId", "beneficiaryClientReferenceId"],
     }
@@ -313,7 +313,7 @@ def recover_chain(cfg, output_root, log=None, progress=None, ts=None):
         "size": ID_SCROLL_SIZE,
         "query": {"bool": {"must": [
             {"term":  {"Data.tenantId.keyword": tenant}},
-            {"range": {"Data.taskDates": {"gte": start, "lte": end}}},
+            {"range": {"Data.createdTime": {"gte": gte_ms, "lte": lte_ms}}},  # phone created time
         ]}},
         "_source": ["Data.projectBeneficiaryClientReferenceId"],
     }
