@@ -11,11 +11,13 @@ import config from "../config";
 import { produceModifiedMessages } from "../kafka/Producer";
 import { getRegistryEntry } from "../config/resourceTypeRegistry";
 import { isGenerationTriggerNeeded } from "../utils/generateUtils";
+import { enforceUnifiedCampaignFlag } from "../utils/unifiedCampaignUtils";
 import { CampaignResource, ResourceDetailsResponse, toCampaignResource } from "../config/models/resourceTypes";
 
 /** Validates and creates a project-type campaign, persisting its resources to eg_cm_resource_details so they survive the Flow 2 JSONB overwrite. */
 async function createProjectTypeCampaignService(request: express.Request) {
     logger.info("VALIDATING:: for project type");
+    enforceUnifiedCampaignFlag(request?.body?.CampaignDetails);
     await validateProjectCampaignRequest(request, "create");
     logger.info("VALIDATED:: THE PROJECT TYPE CREATE REQUEST");
 
@@ -51,7 +53,7 @@ async function createProjectTypeCampaignService(request: express.Request) {
 
 /** Validates and updates a campaign, deactivating stale resources when hierarchy/boundaries change and re-fetching so the response carries table-backed resources. */
 async function updateProjectTypeCampaignService(request: express.Request) {
-
+    enforceUnifiedCampaignFlag(request?.body?.CampaignDetails);
     await validateProjectCampaignRequest(request, "update");
     logger.info("VALIDATED THE PROJECT TYPE UPDATE REQUEST");
 
