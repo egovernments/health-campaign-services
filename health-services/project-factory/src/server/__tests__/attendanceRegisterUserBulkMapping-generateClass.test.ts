@@ -57,6 +57,7 @@ jest.mock("../utils/genericUtils", () => ({
 }));
 
 import { TemplateClass } from "../generateFlowClasses/attendanceRegisterUserBulkMapping-generateClass";
+import { buildAttendanceSheetConfig } from "../utils/attendanceRegisterUserBulkMappingUtils";
 import { searchBoundaryRelationshipData, searchMDMSDataViaV2Api } from "../api/coreApis";
 import { searchProjectTypeCampaignService } from "../service/campaignManageService";
 import { getRelatedDataWithCampaign } from "../utils/genericUtils";
@@ -101,7 +102,7 @@ describe("attendanceRegisterUserBulkMapping-generateClass", () => {
     it("classifies CAMPAIGN_SUPERVISOR into approver sheet for bulk mapping", () => {
         const sheet = (TemplateClass as any).classifyCampaignUserToSheet({
             HCM_ADMIN_CONSOLE_USER_ROLE_MULTISELECT_1: "CAMPAIGN_SUPERVISOR"
-        });
+        }, buildAttendanceSheetConfig(undefined).roleSets);
         expect(sheet).toBe(APPROVER_SHEET);
     });
 
@@ -2344,6 +2345,61 @@ describe("attendanceRegisterUserBulkMapping-generateClass", () => {
                 expect(rows[0].HCM_ATTENDANCE_ATTENDEE_ENROLLMENT_DATE).toBe("");
                 expect(rows[0].HCM_ATTENDANCE_ATTENDEE_DEENROLLMENT_DATE).toBe("");
             }
+        });
+
+        const routeMdms = (attendeeConfig: Record<string, unknown>) =>
+            mockMdms.mockImplementation(async (criteria: any) => (
+                criteria?.schemaCode === "HCM-ADMIN-CONSOLE.excelIngestionGenerate"
+                    ? { mdms: [{ data: attendeeConfig }] }
+                    : { mdms: [] }
+            ) as any);
+        const liberiaRoleConfig = {
+            HCM_REGISTER_MARKER_SHEET: ["TEAM_SUPERVISOR"],
+            HCM_REGISTER_WORKER_SHEET: ["DISTRIBUTOR", "REGISTRAR", "FIELD_SUPPORT", "HEALTH_FACILITY_WORKER", "DISTRICT_SUPERVISOR"]
+        };
+        const sheetOf = (sheetMap: any, username: string) =>
+            [WORKER_SHEET, MARKER_SHEET, APPROVER_SHEET].filter((sheet) => rowsOf(sheetMap, sheet).some((row) => row.UserName === username));
+
+        it("places campaign users by the MDMS attendanceRoleConfig, with missing approver key falling back", async () => {
+            routeMdms({ attendanceRoleConfig: liberiaRoleConfig });
+            routeRelatedData([], [], [
+                campaignUser("cu-ds", "district.sup", "DISTRICT_SUPERVISOR"),
+                campaignUser("cu-wm", "warehouse.mgr", "WAREHOUSE_MANAGER"),
+                campaignUser("cu-cs", "campaign.sup", "CAMPAIGN_SUPERVISOR"),
+                campaignUser("cu-ps", "proximity.sup", "PROXIMITY_SUPERVISOR")
+            ]);
+            routeHttp([register("reg-m", "REG-M")]);
+
+            const sheetMap = await generate();
+
+            expect(sheetOf(sheetMap, "district.sup")).toEqual([WORKER_SHEET]);
+            expect(sheetOf(sheetMap, "warehouse.mgr")).toEqual([]);
+            expect(sheetOf(sheetMap, "campaign.sup")).toEqual([APPROVER_SHEET]);
+            expect(sheetOf(sheetMap, "proximity.sup")).toEqual([APPROVER_SHEET]);
+        });
+
+        it("keeps CAMPAIGN_SUPERVISOR on the approver tab when MDMS also lists it under worker and has no approver key", async () => {
+            routeMdms({
+                attendanceRoleConfig: {
+                    ...liberiaRoleConfig,
+                    HCM_REGISTER_WORKER_SHEET: [...liberiaRoleConfig.HCM_REGISTER_WORKER_SHEET, "CAMPAIGN_SUPERVISOR"]
+                }
+            });
+            routeRelatedData([], [], [campaignUser("cu-cs", "campaign.sup", "CAMPAIGN_SUPERVISOR")]);
+            routeHttp([register("reg-m", "REG-M")]);
+
+            expect(sheetOf(await generate(), "campaign.sup")).toEqual([APPROVER_SHEET]);
+        });
+
+        it("applies an MDMS marker boundaryFilter to offer markers from ancestor boundaries", async () => {
+            mockBoundaryRelationship.mockResolvedValue(boundaryTree([{ code: "PARENT", children: [{ code: "ADMIN", children: [] }] }]));
+            routeRelatedData([], [], [campaignUser("cu-m", "marker.parent", "TEAM_SUPERVISOR", "PARENT")]);
+            routeHttp([register("reg-m", "REG-M")]);
+
+            expect(sheetOf(await generate(), "marker.parent")).toEqual([]);
+
+            routeMdms({ sheets: [{ sheetName: MARKER_SHEET, boundaryFilter: { mode: "ANCESTOR_AND_SELF" } }] });
+            expect(sheetOf(await generate(), "marker.parent")).toEqual([MARKER_SHEET]);
         });
 
         it.each([

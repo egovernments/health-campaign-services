@@ -21,6 +21,8 @@ jest.mock("../utils/logger", () => ({
 import { attendanceSheetNames, sheetDataRowStatuses } from "../config/constants";
 import { httpRequest } from "../utils/request";
 import {
+    buildAttendanceSheetConfig,
+    resolveAttendanceSheetConfig,
     bulkAttendanceColumnKeys,
     collectBulkWorkerIds,
     fetchIndividualProfilesById,
@@ -207,5 +209,64 @@ describe("attendanceRegisterUserBulkMapping utils", () => {
 
         expect(results).toEqual([false, false, false]);
         expect(httpRequest).toHaveBeenCalledTimes(1);
+    });
+
+    describe("buildAttendanceSheetConfig", () => {
+        const roles = (config: ReturnType<typeof buildAttendanceSheetConfig>, sheet: string) => Array.from(config.roleSets[sheet]).sort();
+
+        it("uses the full fallback when MDMS has no attendanceRoleConfig", () => {
+            const config = buildAttendanceSheetConfig(undefined);
+            expect(Array.from(config.roleSets[attendanceSheetNames.APPROVER])).toEqual(["PROXIMITY_SUPERVISOR", "CAMPAIGN_SUPERVISOR"]);
+            expect(Array.from(config.roleSets[attendanceSheetNames.MARKER])).toEqual(["TEAM_SUPERVISOR", "WAREHOUSE_MANAGER"]);
+            expect(config.defaultStaffRoles).toEqual({
+                [attendanceSheetNames.MARKER]: "TEAM_SUPERVISOR",
+                [attendanceSheetNames.APPROVER]: "PROXIMITY_SUPERVISOR"
+            });
+        });
+
+        it("uses configured sheets as-is and the full fallback for a missing sheet key", () => {
+            const config = buildAttendanceSheetConfig({
+                attendanceRoleConfig: {
+                    [attendanceSheetNames.MARKER]: [" team_supervisor "],
+                    [attendanceSheetNames.WORKER]: ["DISTRIBUTOR", "CAMPAIGN_SUPERVISOR"]
+                }
+            });
+            expect(roles(config, attendanceSheetNames.MARKER)).toEqual(["TEAM_SUPERVISOR"]);
+            expect(roles(config, attendanceSheetNames.WORKER)).toEqual(["CAMPAIGN_SUPERVISOR", "DISTRIBUTOR"]);
+            expect(roles(config, attendanceSheetNames.APPROVER)).toEqual(["CAMPAIGN_SUPERVISOR", "PROXIMITY_SUPERVISOR"]);
+        });
+
+        it("treats an explicit empty list as no roles", () => {
+            const config = buildAttendanceSheetConfig({ attendanceRoleConfig: { [attendanceSheetNames.APPROVER]: [] } });
+            expect(roles(config, attendanceSheetNames.APPROVER)).toEqual([]);
+            expect(config.defaultStaffRoles[attendanceSheetNames.APPROVER]).toBe("PROXIMITY_SUPERVISOR");
+        });
+
+        it("takes the first configured role as the default staff role", () => {
+            const config = buildAttendanceSheetConfig({ attendanceRoleConfig: { [attendanceSheetNames.MARKER]: ["WAREHOUSE_MANAGER"] } });
+            expect(config.defaultStaffRoles[attendanceSheetNames.MARKER]).toBe("WAREHOUSE_MANAGER");
+        });
+
+        it("reads per-sheet boundary filters and ignores entries without a mode", () => {
+            const config = buildAttendanceSheetConfig({
+                sheets: [
+                    { sheetName: attendanceSheetNames.WORKER, boundaryFilter: { mode: "LEVEL_RANGE", levelConfig: { PROVINCE: "DISTRICT" } } },
+                    { sheetName: attendanceSheetNames.APPROVER, boundaryFilter: { mode: "ANCESTOR_AND_SELF" } },
+                    { sheetName: attendanceSheetNames.MARKER, boundaryFilter: {} }
+                ]
+            });
+            expect(config.boundaryFilters).toEqual({
+                [attendanceSheetNames.WORKER]: { mode: "LEVEL_RANGE", levelConfig: { PROVINCE: "DISTRICT" } },
+                [attendanceSheetNames.APPROVER]: { mode: "ANCESTOR_AND_SELF" }
+            });
+        });
+    });
+
+    describe("resolveAttendanceSheetConfig", () => {
+        it("falls back to default roles when MDMS lookup fails", async () => {
+            jest.mocked(httpRequest).mockRejectedValue(new Error("mdms down"));
+            const config = await resolveAttendanceSheetConfig("tenant", {} as any);
+            expect(Array.from(config.roleSets[attendanceSheetNames.APPROVER]).sort()).toEqual(["CAMPAIGN_SUPERVISOR", "PROXIMITY_SUPERVISOR"]);
+        });
     });
 });

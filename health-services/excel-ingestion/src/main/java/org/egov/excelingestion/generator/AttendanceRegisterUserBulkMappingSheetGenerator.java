@@ -9,6 +9,7 @@ import org.egov.excelingestion.config.ProcessingConstants;
 import org.egov.excelingestion.exception.CustomExceptionHandler;
 import org.egov.excelingestion.repository.ServiceRequestRepository;
 import org.egov.excelingestion.service.CampaignService;
+import org.egov.excelingestion.service.MDMSConfigService;
 import org.egov.excelingestion.service.MDMSService;
 import org.egov.excelingestion.util.RequestInfoUtil;
 import org.egov.excelingestion.util.SchemaColumnDefUtil;
@@ -48,18 +49,8 @@ public class AttendanceRegisterUserBulkMappingSheetGenerator implements IExcelPo
     private static final String WORKER_SHEET = "HCM_REGISTER_WORKER_SHEET";
     private static final String MARKER_SHEET = "HCM_REGISTER_MARKER_SHEET";
     private static final String APPROVER_SHEET = "HCM_REGISTER_APPROVER_SHEET";
+    private static final String SHEET_NAME_KEY = "_sheetName";
     private static final Set<String> THREE_TAB_SHEETS = Set.of(WORKER_SHEET, MARKER_SHEET, APPROVER_SHEET);
-    private static final Set<String> MARKER_ROLE_CODES = Set.of(
-            "MARKER",
-            STAFF_TYPE_OWNER,
-            "TEAM_SUPERVISOR",
-            "WAREHOUSE_MANAGER",
-            "CAMPAIGN_SUPERVISOR"
-    );
-    private static final Set<String> APPROVER_ROLE_CODES = Set.of(
-            STAFF_TYPE_APPROVER,
-            "PROXIMITY_SUPERVISOR"
-    );
 
     private static final String ATTENDEE_DATA_TYPE = "attendanceRegisterAttendee";
 
@@ -85,15 +76,18 @@ public class AttendanceRegisterUserBulkMappingSheetGenerator implements IExcelPo
     private final ExcelIngestionConfig config;
     private final CustomExceptionHandler exceptionHandler;
     private final SchemaColumnDefUtil schemaColumnDefUtil;
+    private final MDMSConfigService mdmsConfigService;
 
     public AttendanceRegisterUserBulkMappingSheetGenerator(
             MDMSService mdmsService,
+            MDMSConfigService mdmsConfigService,
             CampaignService campaignService,
             ServiceRequestRepository serviceRequestRepository,
             ExcelIngestionConfig config,
             CustomExceptionHandler exceptionHandler,
             SchemaColumnDefUtil schemaColumnDefUtil) {
         this.mdmsService = mdmsService;
+        this.mdmsConfigService = mdmsConfigService;
         this.campaignService = campaignService;
         this.serviceRequestRepository = serviceRequestRepository;
         this.config = config;
@@ -111,6 +105,7 @@ public class AttendanceRegisterUserBulkMappingSheetGenerator implements IExcelPo
 
         List<ColumnDef> columnDefs = fetchSchemaColumnDefs(sheetConfig.getSchemaName(), tenantId, requestInfo);
         String campaignId = resolveCampaignId(generateResource);
+        Map<String, List<String>> roleConfig = mdmsConfigService.getAttendanceRoleConfig(requestInfo, tenantId);
 
         CampaignSearchResponse.CampaignDetail campaign =
                 campaignService.searchCampaignById(campaignId, tenantId, requestInfo);
@@ -158,14 +153,16 @@ public class AttendanceRegisterUserBulkMappingSheetGenerator implements IExcelPo
                     tenantId,
                     requestInfo,
                     campaignStartDate,
-                    campaignEndDate
+                    campaignEndDate,
+                    roleConfig
             );
         }
 
         String sheetName = stringValue(sheetConfig.getSheetName());
         if (isThreeTabSheet(sheetName)) {
             columnDefs = mergeRegisterColumnsForThreeTab(columnDefs);
-            rows = buildThreeTabRowsForSheet(sheetName, rows, registers, campaignStartDate, campaignEndDate);
+            rows = buildThreeTabRowsForSheet(sheetName, rows, registers, campaignStartDate, campaignEndDate,
+                    MDMSConfigService.toRoleToSheetMap(roleConfig));
         }
 
         log.info("Bulk mapping sheet generated: campaignId={}, sheetName={}, registers={}, rows={}",
@@ -364,13 +361,14 @@ public class AttendanceRegisterUserBulkMappingSheetGenerator implements IExcelPo
             List<Map<String, Object>> allRows,
             List<RegisterData> registers,
             String campaignStartDate,
-            String campaignEndDate
+            String campaignEndDate,
+            Map<String, String> roleToSheet
     ) {
         Map<String, Map<String, Object>> dedupedRows = new LinkedHashMap<>();
         Set<String> registersPresentInSheet = new HashSet<>();
 
         for (Map<String, Object> row : allRows) {
-            String resolvedSheetName = resolveTargetSheetName(row);
+            String resolvedSheetName = resolveTargetSheetName(row, roleToSheet);
             if (!targetSheetName.equals(resolvedSheetName)) continue;
             if (!containsUserMappingInput(row)) continue;
 
@@ -482,16 +480,17 @@ public class AttendanceRegisterUserBulkMappingSheetGenerator implements IExcelPo
         return seed;
     }
 
-    private String resolveTargetSheetName(Map<String, Object> row) {
-        String storedSheetName = stringValue(row.get("_sheetName"));
+    private String resolveTargetSheetName(Map<String, Object> row, Map<String, String> roleToSheet) {
+        String storedSheetName = stringValue(row.get(SHEET_NAME_KEY));
         if (isThreeTabSheet(storedSheetName)) return storedSheetName;
 
         List<String> roleCodes = extractRoleCodesForSheetRouting(row);
         for (String roleCode : roleCodes) {
-            if (APPROVER_ROLE_CODES.contains(roleCode)) return APPROVER_SHEET;
+            if (STAFF_TYPE_APPROVER.equals(roleCode) || APPROVER_SHEET.equals(roleToSheet.get(roleCode))) return APPROVER_SHEET;
         }
         for (String roleCode : roleCodes) {
-            if (MARKER_ROLE_CODES.contains(roleCode)) return MARKER_SHEET;
+            if ("MARKER".equals(roleCode) || STAFF_TYPE_OWNER.equals(roleCode)
+                    || MARKER_SHEET.equals(roleToSheet.get(roleCode))) return MARKER_SHEET;
         }
         return WORKER_SHEET;
     }
@@ -606,7 +605,8 @@ public class AttendanceRegisterUserBulkMappingSheetGenerator implements IExcelPo
             String tenantId,
             RequestInfo requestInfo,
             String campaignStartDate,
-            String campaignEndDate
+            String campaignEndDate,
+            Map<String, List<String>> roleConfig
     ) {
         if (registers.isEmpty()) return Collections.emptyList();
 
@@ -667,12 +667,13 @@ public class AttendanceRegisterUserBulkMappingSheetGenerator implements IExcelPo
                 String personId = stringValue(staff.get("userId"));
                 if (personId.isBlank()) continue;
 
-                String role = normalizeRoleFromStaffType(staff.get("staffType"));
+                String role = normalizeRoleFromStaffType(staff.get("staffType"), roleConfig);
                 if (role.isBlank()) continue;
 
                 IndividualProfile profile = profiles.get(personId);
                 String staffName = displayNameFromStaff(staff);
-                String dedupeKey = registerKey + "::" + personId + "::" + role;
+                String staffSheet = sheetForStaffType(staff.get("staffType"));
+                String dedupeKey = registerKey + "::" + personId + "::" + role + "::" + staffSheet;
 
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put(REGISTER_CODE_COLUMN, register.serviceCode);
@@ -686,6 +687,7 @@ public class AttendanceRegisterUserBulkMappingSheetGenerator implements IExcelPo
                 ));
                 row.put(WORKER_ID_COLUMN, personId);
                 row.put(ROLE_COLUMN, role);
+                if (staffSheet != null) row.put(SHEET_NAME_KEY, staffSheet);
                 row.put(TEAM_CODE_COLUMN, "");
                 row.put(BOUNDARY_COLUMN, register.localityCode);
                 row.put(ENROLLMENT_DATE_COLUMN, firstNonBlank(
@@ -1044,12 +1046,24 @@ public class AttendanceRegisterUserBulkMappingSheetGenerator implements IExcelPo
         );
     }
 
-    private String normalizeRoleFromStaffType(Object staffType) {
+    private String normalizeRoleFromStaffType(Object staffType, Map<String, List<String>> roleConfig) {
         String normalized = stringValue(staffType).toUpperCase(Locale.ROOT);
         if (normalized.isBlank()) return "";
-        if (STAFF_TYPE_APPROVER.equals(normalized)) return ROLE_APPROVER;
-        if (STAFF_TYPE_OWNER.equals(normalized)) return ROLE_MARKER;
+        if (STAFF_TYPE_APPROVER.equals(normalized)) return defaultRole(roleConfig, APPROVER_SHEET, ROLE_APPROVER);
+        if (STAFF_TYPE_OWNER.equals(normalized)) return defaultRole(roleConfig, MARKER_SHEET, ROLE_MARKER);
         return normalized;
+    }
+
+    private String sheetForStaffType(Object staffType) {
+        String normalized = stringValue(staffType).toUpperCase(Locale.ROOT);
+        if (STAFF_TYPE_APPROVER.equals(normalized)) return APPROVER_SHEET;
+        if (STAFF_TYPE_OWNER.equals(normalized)) return MARKER_SHEET;
+        return null;
+    }
+
+    private String defaultRole(Map<String, List<String>> roleConfig, String sheet, String fallback) {
+        List<String> roles = roleConfig.get(sheet);
+        return roles == null || roles.isEmpty() ? fallback : roles.get(0);
     }
 
     private String firstNonBlank(String... values) {

@@ -6,10 +6,15 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.egov.common.contract.request.RequestInfo;
 import org.egov.excelingestion.web.models.mdms.ExcelIngestionProcessData;
+import org.egov.excelingestion.config.ProcessingConstants;
 import org.egov.excelingestion.web.models.mdms.ExcelIngestionGenerateData;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -18,6 +23,17 @@ import java.util.Map;
 @Service
 @Slf4j
 public class MDMSConfigService {
+
+    public static final String ATTENDANCE_WORKER_SHEET = "HCM_REGISTER_WORKER_SHEET";
+    public static final String ATTENDANCE_MARKER_SHEET = "HCM_REGISTER_MARKER_SHEET";
+    public static final String ATTENDANCE_APPROVER_SHEET = "HCM_REGISTER_APPROVER_SHEET";
+    public static final List<String> ATTENDANCE_SHEET_PRIORITY =
+            List.of(ATTENDANCE_APPROVER_SHEET, ATTENDANCE_MARKER_SHEET, ATTENDANCE_WORKER_SHEET);
+    public static final Map<String, List<String>> FALLBACK_ATTENDANCE_ROLE_CONFIG = Map.of(
+            ATTENDANCE_APPROVER_SHEET, List.of("PROXIMITY_SUPERVISOR", "CAMPAIGN_SUPERVISOR"),
+            ATTENDANCE_MARKER_SHEET, List.of("TEAM_SUPERVISOR", "WAREHOUSE_MANAGER"),
+            ATTENDANCE_WORKER_SHEET, List.of("DISTRIBUTOR", "REGISTRAR", "FIELD_SUPPORT", "HEALTH_FACILITY_WORKER")
+    );
 
     private final MDMSService mdmsService;
     private final ObjectMapper objectMapper;
@@ -113,5 +129,55 @@ public class MDMSConfigService {
         
         log.warn("No excel ingestion generate config found for: {}", uniqueIdentifier);
         return null;
+    }
+
+    public Map<String, List<String>> getAttendanceRoleConfig(RequestInfo requestInfo, String tenantId) {
+        Map<String, List<String>> configured = Map.of();
+        try {
+            ExcelIngestionGenerateData generateData = getExcelIngestionGenerateConfig(
+                    requestInfo, tenantId, ProcessingConstants.MDMS_ATTENDANCE_REGISTER_ATTENDEE_CONFIG_NAME);
+            if (generateData != null) configured = generateData.getAttendanceRoleConfig();
+        } catch (Exception e) {
+            log.warn("Failed to fetch attendanceRoleConfig from MDMS for tenant {}, using fallback: {}", tenantId, e.getMessage());
+        }
+        Map<String, List<String>> resolved = mergeAttendanceRoleConfig(configured);
+        log.info("Attendance role config for tenant {}: {}", tenantId, resolved);
+        return resolved;
+    }
+
+    public static Map<String, List<String>> mergeAttendanceRoleConfig(Map<String, List<String>> configured) {
+        Map<String, List<String>> resolved = new LinkedHashMap<>();
+        for (String sheet : ATTENDANCE_SHEET_PRIORITY) {
+            List<String> roles = configured != null && configured.containsKey(sheet)
+                    ? normalizeRoles(configured.get(sheet))
+                    : FALLBACK_ATTENDANCE_ROLE_CONFIG.get(sheet);
+            resolved.put(sheet, roles);
+        }
+        return resolved;
+    }
+
+    public static Map<String, String> toRoleToSheetMap(Map<String, List<String>> roleConfig) {
+        Map<String, String> roleToSheet = new HashMap<>();
+        List<String> overlapping = new ArrayList<>();
+        for (String sheet : ATTENDANCE_SHEET_PRIORITY) {
+            for (String role : roleConfig.getOrDefault(sheet, List.of())) {
+                if (roleToSheet.putIfAbsent(role, sheet) != null) overlapping.add(role);
+            }
+        }
+        if (!overlapping.isEmpty()) {
+            log.warn("attendanceRoleConfig lists roles under more than one sheet (APPROVER > MARKER > WORKER wins): {}", overlapping);
+        }
+        return roleToSheet;
+    }
+
+    private static List<String> normalizeRoles(List<String> roles) {
+        if (roles == null) return List.of();
+        LinkedHashSet<String> normalized = new LinkedHashSet<>();
+        for (String role : roles) {
+            if (role == null) continue;
+            String code = role.trim().toUpperCase(Locale.ROOT);
+            if (!code.isEmpty()) normalized.add(code);
+        }
+        return List.copyOf(normalized);
     }
 }

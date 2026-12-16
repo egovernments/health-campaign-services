@@ -127,6 +127,98 @@ export function collectBulkWorkerIds(rowsBySheetName: RowsBySheetName): string[]
 
 const profilesByUpload = new WeakMap<object, { known: Map<string, IndividualProfile>; asked: Set<string> }>();
 
+const ATTENDANCE_GENERATE_SCHEMA_CODE = "HCM-ADMIN-CONSOLE.excelIngestionGenerate";
+const ATTENDANCE_GENERATE_CONFIG_ID = "attendanceRegisterAttendee";
+
+export const FALLBACK_ATTENDANCE_ROLE_CONFIG: Record<string, string[]> = {
+    [attendanceSheetNames.APPROVER]: ["PROXIMITY_SUPERVISOR", "CAMPAIGN_SUPERVISOR"],
+    [attendanceSheetNames.MARKER]: ["TEAM_SUPERVISOR", "WAREHOUSE_MANAGER"],
+    [attendanceSheetNames.WORKER]: ["DISTRIBUTOR", "REGISTRAR", "FIELD_SUPPORT", "HEALTH_FACILITY_WORKER"],
+};
+
+export const FALLBACK_DEFAULT_STAFF_ROLE: Record<string, string> = {
+    [attendanceSheetNames.MARKER]: "TEAM_SUPERVISOR",
+    [attendanceSheetNames.APPROVER]: "PROXIMITY_SUPERVISOR",
+};
+
+export interface AttendanceBoundaryFilter {
+    mode?: string;
+    levelConfig?: Record<string, string>;
+}
+
+export interface AttendanceSheetConfig {
+    roleSets: Record<string, Set<string>>;
+    defaultStaffRoles: Record<string, string>;
+    boundaryFilters: Record<string, AttendanceBoundaryFilter | undefined>;
+}
+
+const normalizeRoles = (roles: unknown): string[] =>
+    Array.isArray(roles)
+        ? Array.from(new Set(roles.map((role) => String(role ?? "").trim().toUpperCase()).filter(Boolean)))
+        : [];
+
+function readBoundaryFilters(sheets: unknown): Record<string, AttendanceBoundaryFilter | undefined> {
+    const boundaryFilters: Record<string, AttendanceBoundaryFilter | undefined> = {};
+    for (const sheet of Array.isArray(sheets) ? sheets : []) {
+        const sheetRecord = asRecord(sheet);
+        const filter = asRecord(sheetRecord?.boundaryFilter);
+        const sheetName = typeof sheetRecord?.sheetName === "string" ? sheetRecord.sheetName : "";
+        if (!sheetName || typeof filter?.mode !== "string" || !filter.mode) continue;
+        const levelConfig = asRecord(filter.levelConfig) as Record<string, string> | undefined;
+        boundaryFilters[sheetName] = levelConfig ? { mode: filter.mode, levelConfig } : { mode: filter.mode };
+    }
+    return boundaryFilters;
+}
+
+/** Sheet keys present in MDMS are used as-is; a missing sheet key keeps its full fallback list. */
+export function buildAttendanceSheetConfig(mdmsData: unknown): AttendanceSheetConfig {
+    const data = asRecord(mdmsData);
+    const rawRoleConfig = asRecord(data?.attendanceRoleConfig);
+    const configured: Record<string, string[] | undefined> = {};
+    for (const sheetName of ALL_ATTENDANCE_SHEETS) {
+        if (rawRoleConfig && Object.prototype.hasOwnProperty.call(rawRoleConfig, sheetName)) {
+            configured[sheetName] = normalizeRoles(rawRoleConfig[sheetName]);
+        }
+    }
+    const roleSets: Record<string, Set<string>> = {};
+    const defaultStaffRoles: Record<string, string> = {};
+    for (const sheetName of ALL_ATTENDANCE_SHEETS) {
+        const roles = configured[sheetName] ?? FALLBACK_ATTENDANCE_ROLE_CONFIG[sheetName];
+        roleSets[sheetName] = new Set(roles);
+        if (FALLBACK_DEFAULT_STAFF_ROLE[sheetName]) {
+            defaultStaffRoles[sheetName] = configured[sheetName]?.[0] || FALLBACK_DEFAULT_STAFF_ROLE[sheetName];
+        }
+    }
+
+    const allRoles = new Set(ALL_ATTENDANCE_SHEETS.flatMap((sheetName) => Array.from(roleSets[sheetName])));
+    const overlapping = Array.from(allRoles).filter(
+        (role) => ALL_ATTENDANCE_SHEETS.filter((sheetName) => roleSets[sheetName].has(role)).length > 1
+    );
+    if (overlapping.length) {
+        logger.warn(`attendanceRoleConfig lists roles under more than one sheet (APPROVER > MARKER > WORKER wins): ${overlapping.join(",")}`);
+    }
+
+    return { roleSets, defaultStaffRoles, boundaryFilters: readBoundaryFilters(data?.sheets) };
+}
+
+export async function resolveAttendanceSheetConfig(tenantId: string, requestInfo?: RequestInfo): Promise<AttendanceSheetConfig> {
+    try {
+        const response = await searchMDMSDataViaV2Api({
+            tenantId,
+            schemaCode: ATTENDANCE_GENERATE_SCHEMA_CODE,
+            uniqueIdentifiers: [ATTENDANCE_GENERATE_CONFIG_ID]
+        } as any, false, requestInfo);
+        const sheetConfig = buildAttendanceSheetConfig(response?.mdms?.[0]?.data);
+        logger.info(`Attendance sheet config (tenant=${tenantId}): roles=${JSON.stringify(
+            Object.fromEntries(Object.entries(sheetConfig.roleSets).map(([sheet, roles]) => [sheet, Array.from(roles)]))
+        )} boundaryFilters=${JSON.stringify(sheetConfig.boundaryFilters)}`);
+        return sheetConfig;
+    } catch (error: any) {
+        logger.warn(`Attendance sheet config lookup failed for tenant ${tenantId}, using fallback roles: ${error?.message}`);
+        return buildAttendanceSheetConfig(undefined);
+    }
+}
+
 export async function resolvePrefillUnmappedRows(tenantId: string, requestInfo?: RequestInfo): Promise<boolean> {
     try {
         const response = await searchMDMSDataViaV2Api({

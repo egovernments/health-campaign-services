@@ -5,6 +5,7 @@ import org.egov.excelingestion.config.ProcessingConstants;
 import org.egov.excelingestion.exception.CustomExceptionHandler;
 import org.egov.excelingestion.repository.ServiceRequestRepository;
 import org.egov.excelingestion.service.CampaignService;
+import org.egov.excelingestion.service.MDMSConfigService;
 import org.egov.excelingestion.service.MDMSService;
 import org.egov.excelingestion.util.SchemaColumnDefUtil;
 import org.egov.excelingestion.web.models.CampaignSearchResponse;
@@ -22,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.lang.reflect.Method;
 import java.time.ZoneId;
 import java.util.*;
 
@@ -50,6 +52,8 @@ class AttendanceRegisterUserBulkMappingSheetGeneratorTest {
     private CustomExceptionHandler exceptionHandler;
     @Mock
     private SchemaColumnDefUtil schemaColumnDefUtil;
+    @Mock
+    private MDMSConfigService mdmsConfigService;
 
     private AttendanceRegisterUserBulkMappingSheetGenerator generator;
 
@@ -59,8 +63,11 @@ class AttendanceRegisterUserBulkMappingSheetGeneratorTest {
         when(config.getHealthIndividualHost()).thenReturn("http://individual.local/");
         when(config.getHealthIndividualSearchPath()).thenReturn("individual/v1/_search");
         when(config.getDefaultHeaderColor()).thenReturn("#93c47d");
+        when(mdmsConfigService.getAttendanceRoleConfig(any(), any()))
+                .thenReturn(MDMSConfigService.mergeAttendanceRoleConfig(null));
         generator = new AttendanceRegisterUserBulkMappingSheetGenerator(
                 mdmsService,
+                mdmsConfigService,
                 campaignService,
                 serviceRequestRepository,
                 config,
@@ -222,7 +229,8 @@ class AttendanceRegisterUserBulkMappingSheetGeneratorTest {
                 "bednet",
                 null,
                 "01-03-2026",
-                "31-03-2026"
+                "31-03-2026",
+                MDMSConfigService.mergeAttendanceRoleConfig(null)
         );
 
         assertEquals(2, rows.size());
@@ -482,6 +490,121 @@ class AttendanceRegisterUserBulkMappingSheetGeneratorTest {
                 .findFirst()
                 .orElse(null);
         assertTrue(registerIdColumn != null && registerIdColumn.isHideColumn());
+    }
+
+    @Test
+    void resolveTargetSheetName_followsMdmsRoleConfigWithPriority() throws Exception {
+        Map<String, String> roleToSheet = MDMSConfigService.toRoleToSheetMap(
+                MDMSConfigService.mergeAttendanceRoleConfig(Map.of(
+                        "HCM_REGISTER_WORKER_SHEET", List.of("DISTRIBUTOR", "CAMPAIGN_SUPERVISOR"),
+                        "HCM_REGISTER_MARKER_SHEET", List.of("TEAM_SUPERVISOR")
+                )));
+
+        assertEquals("HCM_REGISTER_APPROVER_SHEET", resolveSheet("CAMPAIGN_SUPERVISOR", roleToSheet));
+        assertEquals("HCM_REGISTER_MARKER_SHEET", resolveSheet("TEAM_SUPERVISOR", roleToSheet));
+        assertEquals("HCM_REGISTER_WORKER_SHEET", resolveSheet("WAREHOUSE_MANAGER", roleToSheet));
+        assertEquals("HCM_REGISTER_MARKER_SHEET", resolveSheet("OWNER", roleToSheet));
+        assertEquals("HCM_REGISTER_APPROVER_SHEET", resolveSheet("APPROVER", roleToSheet));
+    }
+
+    @Test
+    void normalizeRoleFromStaffType_usesFirstConfiguredRoleOfSheet() throws Exception {
+        Map<String, List<String>> roleConfig = MDMSConfigService.mergeAttendanceRoleConfig(Map.of(
+                "HCM_REGISTER_APPROVER_SHEET", List.of("CAMPAIGN_SUPERVISOR"),
+                "HCM_REGISTER_MARKER_SHEET", List.of()
+        ));
+        Method method = AttendanceRegisterUserBulkMappingSheetGenerator.class
+                .getDeclaredMethod("normalizeRoleFromStaffType", Object.class, Map.class);
+        method.setAccessible(true);
+
+        assertEquals("CAMPAIGN_SUPERVISOR", method.invoke(generator, "approver", roleConfig));
+        assertEquals("TEAM_SUPERVISOR", method.invoke(generator, "OWNER", roleConfig));
+    }
+
+    @Test
+    void staffOwnerStaysOnMarkerWhenMdmsMarkerIsEmpty() throws Exception {
+        Map<String, List<String>> roleConfig = MDMSConfigService.mergeAttendanceRoleConfig(Map.of(
+                "HCM_REGISTER_MARKER_SHEET", List.of()));
+
+        Map<String, Object> row = staffRow("OWNER", roleConfig);
+
+        assertEquals("TEAM_SUPERVISOR", row.get("HCM_ADMIN_CONSOLE_USER_ROLE"));
+        assertEquals("HCM_REGISTER_MARKER_SHEET", routeRow(row, roleConfig));
+    }
+
+    @Test
+    void staffOwnerStaysOnMarkerWhenRoleOverlapsApprover() throws Exception {
+        Map<String, List<String>> roleConfig = MDMSConfigService.mergeAttendanceRoleConfig(Map.of(
+                "HCM_REGISTER_MARKER_SHEET", List.of("SHARED_ROLE"),
+                "HCM_REGISTER_APPROVER_SHEET", List.of("SHARED_ROLE")));
+
+        Map<String, Object> row = staffRow("OWNER", roleConfig);
+
+        assertEquals("SHARED_ROLE", row.get("HCM_ADMIN_CONSOLE_USER_ROLE"));
+        assertEquals("HCM_REGISTER_MARKER_SHEET", routeRow(row, roleConfig));
+    }
+
+    @Test
+    void staffApproverStaysOnApproverWhenMdmsApproverIsEmpty() throws Exception {
+        Map<String, List<String>> roleConfig = MDMSConfigService.mergeAttendanceRoleConfig(Map.of(
+                "HCM_REGISTER_APPROVER_SHEET", List.of()));
+
+        Map<String, Object> row = staffRow("APPROVER", roleConfig);
+
+        assertEquals("PROXIMITY_SUPERVISOR", row.get("HCM_ADMIN_CONSOLE_USER_ROLE"));
+        assertEquals("HCM_REGISTER_APPROVER_SHEET", routeRow(row, roleConfig));
+    }
+
+    @Test
+    void sameStaffAsOwnerAndApproverWithSharedRoleKeepsBothTabs() throws Exception {
+        Map<String, List<String>> roleConfig = MDMSConfigService.mergeAttendanceRoleConfig(Map.of(
+                "HCM_REGISTER_MARKER_SHEET", List.of("SHARED_ROLE"),
+                "HCM_REGISTER_APPROVER_SHEET", List.of("SHARED_ROLE")));
+        AttendanceRegisterUserBulkMappingSheetGenerator.RegisterData register =
+                new AttendanceRegisterUserBulkMappingSheetGenerator.RegisterData(
+                        "reg-uuid-901", "REG-901", "Register 901", "ADMIN",
+                        Collections.emptyList(),
+                        List.of(Map.of("userId", "staff-901", "staffType", "OWNER"),
+                                Map.of("userId", "staff-901", "staffType", "APPROVER")));
+        when(serviceRequestRepository.fetchResult(any(StringBuilder.class), any(), eq(Map.class)))
+                .thenReturn(Map.of("Individual", List.of()));
+
+        List<Map<String, Object>> rows = generator.buildRowsFromAttendanceState(
+                List.of(register), "bednet", null, "01-03-2026", "31-03-2026", roleConfig);
+
+        assertEquals(2, rows.size());
+        assertEquals("HCM_REGISTER_MARKER_SHEET", routeRow(rows.get(0), roleConfig));
+        assertEquals("HCM_REGISTER_APPROVER_SHEET", routeRow(rows.get(1), roleConfig));
+    }
+
+    private Map<String, Object> staffRow(String staffType, Map<String, List<String>> roleConfig) {
+        AttendanceRegisterUserBulkMappingSheetGenerator.RegisterData register =
+                new AttendanceRegisterUserBulkMappingSheetGenerator.RegisterData(
+                        "reg-uuid-900", "REG-900", "Register 900", "ADMIN",
+                        Collections.emptyList(),
+                        List.of(Map.of("userId", "staff-900", "staffType", staffType)));
+        when(serviceRequestRepository.fetchResult(any(StringBuilder.class), any(), eq(Map.class)))
+                .thenReturn(Map.of("Individual", List.of()));
+
+        List<Map<String, Object>> rows = generator.buildRowsFromAttendanceState(
+                List.of(register), "bednet", null, "01-03-2026", "31-03-2026", roleConfig);
+
+        assertEquals(1, rows.size());
+        return rows.get(0);
+    }
+
+    private Object routeRow(Map<String, Object> row, Map<String, List<String>> roleConfig) throws Exception {
+        Method method = AttendanceRegisterUserBulkMappingSheetGenerator.class
+                .getDeclaredMethod("resolveTargetSheetName", Map.class, Map.class);
+        method.setAccessible(true);
+        return method.invoke(generator, row, MDMSConfigService.toRoleToSheetMap(roleConfig));
+    }
+
+    private Object resolveSheet(String roleCode, Map<String, String> roleToSheet) throws Exception {
+        Method method = AttendanceRegisterUserBulkMappingSheetGenerator.class
+                .getDeclaredMethod("resolveTargetSheetName", Map.class, Map.class);
+        method.setAccessible(true);
+        return method.invoke(generator, Map.of("HCM_ADMIN_CONSOLE_USER_ROLE", roleCode), roleToSheet);
     }
 
     private Map<String, Object> attendeeRow(String uniqueIdentifier,

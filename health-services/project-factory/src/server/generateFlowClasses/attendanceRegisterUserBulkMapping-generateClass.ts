@@ -10,7 +10,7 @@ import { getRelatedDataWithCampaign, throwError } from "../utils/genericUtils";
 import { logger } from "../utils/logger";
 import { httpRequest } from "../utils/request";
 import { decrypt } from "../utils/cryptUtils";
-import { parseDateValueToEpoch, resolveCampaignDefaultSheetDates, resolvePrefillUnmappedRows } from "../utils/attendanceRegisterUserBulkMappingUtils";
+import { AttendanceBoundaryFilter, AttendanceSheetConfig, parseDateValueToEpoch, resolveAttendanceSheetConfig, resolveCampaignDefaultSheetDates, resolvePrefillUnmappedRows } from "../utils/attendanceRegisterUserBulkMappingUtils";
 
 const INDIVIDUAL_SEARCH_BATCH_SIZE = 100;
 const MAX_ROLE_COLUMNS = 5;
@@ -24,24 +24,6 @@ const APPROVER_SHEET = attendanceSheetNames.APPROVER;
 const SHEET_NAMES = [WORKER_SHEET, MARKER_SHEET, APPROVER_SHEET];
 const NON_WORKER_SHEETS = [MARKER_SHEET, APPROVER_SHEET];
 
-const MARKER_ROLE_CODES = new Set([
-    "WAREHOUSE_MANAGER",
-    "TEAM_SUPERVISOR",
-]);
-
-const APPROVER_ROLE_CODES = new Set([
-    "PROXIMITY_SUPERVISOR",
-    "CAMPAIGN_SUPERVISOR",
-]);
-
-const WORKER_ROLE_CODES = new Set([
-    "DISTRIBUTOR",
-    "REGISTRAR",
-    "FIELD_SUPPORT",
-    "HEALTH_FACILITY_WORKER",
-]);
-const DEFAULT_MARKER_STAFF_ROLE_CODE = "TEAM_SUPERVISOR";
-const DEFAULT_APPROVER_STAFF_ROLE_CODE = "PROXIMITY_SUPERVISOR";
 
 const REGISTER_CODE_COLUMN = "HCM_ATTENDANCE_REGISTER_CODE";
 const REGISTER_NAME_COLUMN = "HCM_ATTENDANCE_REGISTER_NAME";
@@ -173,7 +155,8 @@ export class TemplateClass {
         logger.info(`ENROLL-DEBUG resolved campaignStartDate=${campaignStartDate}`);
         const campaignEndDate = campaignDefaults.end;
 
-        const scope = this.resolveDistributorScope(responseToSend?.distributorScope, templateConfig);
+        const sheetConfig = await timeStep("attendance-sheet-config", () => resolveAttendanceSheetConfig(tenantId, responseToSend?.requestInfo));
+        const scope = this.resolveDistributorScope(responseToSend?.distributorScope, templateConfig, sheetConfig);
         const attendeeRows = await timeStep("attendee-rows-db", () => getRelatedDataWithCampaign(
             ATTENDEE_DATA_TYPE,
             campaignNumber,
@@ -234,7 +217,8 @@ export class TemplateClass {
             registerById,
             campaignStartDate,
             campaignEndDate,
-            localizationMap
+            localizationMap,
+            sheetConfig
         );
 
         const prefillUnmappedRows = await resolvePrefillUnmappedRows(tenantId, responseToSend?.requestInfo);
@@ -252,7 +236,8 @@ export class TemplateClass {
             campaignEndDate,
             localizationMap,
             Boolean(scope),
-            prefillUnmappedRows
+            prefillUnmappedRows,
+            sheetConfig
         );
 
         const totalRows = Array.from(outputRowsBySheetName.values()).reduce((sum, rows) => sum + rows.length, 0);
@@ -268,7 +253,8 @@ export class TemplateClass {
         registerById: Map<string, RegisterData>,
         campaignStartDate: string,
         campaignEndDate: string,
-        localizationMap: Record<string, string>
+        localizationMap: Record<string, string>,
+        sheetConfig: AttendanceSheetConfig
     ): RowsBySheetName {
         const dedupedRowsBySheetName = this.createEmptyDedupedRowsBySheetName();
         const hasStampedRowsByServiceCode = this.collectHasStampedRowsByServiceCode(attendeeRows);
@@ -304,7 +290,7 @@ export class TemplateClass {
                 continue;
             }
 
-            const sheetName = this.resolveSheetName(rawData);
+            const sheetName = this.resolveSheetName(rawData, sheetConfig.roleSets);
             if (!sheetName) {
                 skippedSheetResolution++;
                 continue;
@@ -479,6 +465,7 @@ export class TemplateClass {
         campaignEndDate: string,
         localizationMap: Record<string, string>,
         narrowHrmsLookup: boolean,
+        sheetConfig: AttendanceSheetConfig,
         buildMeta?: AttendanceStateBuildMeta
     ): Promise<RowsBySheetName> {
         const dedupedRowsBySheetName = this.createEmptyDedupedRowsBySheetName();
@@ -553,7 +540,8 @@ export class TemplateClass {
             for (const [personId, attendee] of attendeeByPersonId.entries()) {
                 const profile = profiles.get(personId);
                 const roleCodes = this.resolveAttendanceWorkerRoleCodes(
-                    roleCodesByIndividualId.get(personId) || []
+                    roleCodesByIndividualId.get(personId) || [],
+                    sheetConfig.roleSets
                 );
                 const dedupeKey = `${registerKey}::${WORKER_SHEET}::${personId}`;
                 const row = this.buildAttendanceStateWorkerRow(
@@ -618,7 +606,8 @@ export class TemplateClass {
 
                 const staffSheet = this.resolveAttendanceStaffSheet(
                     staffType,
-                    roleCodes
+                    roleCodes,
+                    sheetConfig
                 );
                 if (staffResolutionSamples.length < 50) {
                     staffResolutionSamples.push({
@@ -693,7 +682,8 @@ export class TemplateClass {
         campaignEndDate: string,
         localizationMap: Record<string, string>,
         narrowHrmsLookup: boolean,
-        prefillUnmappedRows: boolean = true
+        prefillUnmappedRows: boolean,
+        sheetConfig: AttendanceSheetConfig
     ): Promise<RowsBySheetName> {
         if (!registers.length) {
             return rowsFromStoredData;
@@ -713,7 +703,8 @@ export class TemplateClass {
             hierarchyType,
             templateConfig,
             requestInfo,
-            localizationMap
+            localizationMap,
+            sheetConfig
         ));
 
         const rowsFromAttendanceState = await timeStep("rows-from-attendance-state", () => this.buildRowsFromAttendanceState(
@@ -727,6 +718,7 @@ export class TemplateClass {
             campaignEndDate,
             localizationMap,
             narrowHrmsLookup,
+            sheetConfig,
             attendanceStateBuildMeta
         ));
         this.logBulkTrace("rows-from-attendance-state", {
@@ -821,7 +813,8 @@ export class TemplateClass {
         hierarchyType: string,
         templateConfig: any,
         requestInfo: RequestInfo | undefined,
-        localizationMap: Record<string, string>
+        localizationMap: Record<string, string>,
+        sheetConfig: AttendanceSheetConfig
     ): Promise<RowsBySheetName> {
         const dedupedRowsBySheetName = this.createEmptyDedupedRowsBySheetName();
         if (!registers.length || !campaignUserRows.length) {
@@ -850,7 +843,7 @@ export class TemplateClass {
         }
 
         const getBoundaryFilter = (sheetName: string) =>
-            this.resolveCampaignUserBoundaryFilter(sheetName, templateConfig);
+            this.resolveCampaignUserBoundaryFilter(sheetName, templateConfig, sheetConfig);
         const allowedCodesCache = new Map<string, Set<string>>();
         const getAllowedCodes = async (sheetName: string, localityCode: string): Promise<Set<string>> => {
             const cacheKey = `${sheetName}::${localityCode}`;
@@ -887,7 +880,7 @@ export class TemplateClass {
                     continue;
                 }
 
-                const sheetName = this.classifyCampaignUserToSheet(rawData);
+                const sheetName = this.classifyCampaignUserToSheet(rawData, sheetConfig.roleSets);
                 if (!sheetName) {
                     skippedUnclassifiedRole++;
                     continue;
@@ -1193,8 +1186,12 @@ export class TemplateClass {
         return new Set([localityCode]);
     }
 
-    private static resolveCampaignUserBoundaryFilter(sheetName: string, templateConfig: any): any {
-        const configuredFilter = templateConfig?.sheets?.find(
+    private static resolveCampaignUserBoundaryFilter(
+        sheetName: string,
+        templateConfig: any,
+        sheetConfig: AttendanceSheetConfig
+    ): AttendanceBoundaryFilter | undefined {
+        const configuredFilter = sheetConfig.boundaryFilters[sheetName] ?? templateConfig?.sheets?.find(
             (sheet: any) => sheet.sheetName === sheetName
         )?.boundaryFilter;
         if (configuredFilter) {
@@ -1390,11 +1387,15 @@ export class TemplateClass {
         return registers;
     }
 
-    private static resolveDistributorScope(rawScope: unknown, templateConfig: any): DistributorDhScope | null {
+    private static resolveDistributorScope(
+        rawScope: unknown,
+        templateConfig: any,
+        sheetConfig: AttendanceSheetConfig
+    ): DistributorDhScope | null {
         const scope = this.asRecord(rawScope) as DistributorDhScope | null;
         if (!scope || !(scope.dhCodes instanceof Set) || !Array.isArray(scope.campaignUserRows)) return null;
         // A worker boundary filter would let a register outside the DH contribute DH-coded campaign-user rows
-        if (this.resolveCampaignUserBoundaryFilter(WORKER_SHEET, templateConfig)) {
+        if (this.resolveCampaignUserBoundaryFilter(WORKER_SHEET, templateConfig, sheetConfig)) {
             logger.info("bulk-mapping scope ignored: worker sheet has a boundaryFilter, generating campaign-wide");
             return null;
         }
@@ -1591,13 +1592,13 @@ export class TemplateClass {
         return !hasStampedRowsForServiceCode;
     }
 
-    private static resolveSheetName(rawData: Record<string, unknown>): string | null {
+    private static resolveSheetName(rawData: Record<string, unknown>, roleSets: Record<string, Set<string>>): string | null {
         const storedSheetName = this.asText(rawData["_sheetName"]);
         if (SHEET_NAMES.includes(storedSheetName)) return storedSheetName;
 
         const roleCodes = this.extractRoleCodes(rawData);
-        if (roleCodes.some((role) => APPROVER_ROLE_CODES.has(role))) return APPROVER_SHEET;
-        if (roleCodes.some((role) => MARKER_ROLE_CODES.has(role))) return MARKER_SHEET;
+        if (roleCodes.some((role) => roleSets[APPROVER_SHEET].has(role))) return APPROVER_SHEET;
+        if (roleCodes.some((role) => roleSets[MARKER_SHEET].has(role))) return MARKER_SHEET;
         return WORKER_SHEET;
     }
 
@@ -1823,44 +1824,46 @@ export class TemplateClass {
         };
     }
 
-    private static sheetNameFromRoleCodes(roleCodes: string[]): string | null {
-        if (roleCodes.some((role) => APPROVER_ROLE_CODES.has(role))) return APPROVER_SHEET;
-        if (roleCodes.some((role) => MARKER_ROLE_CODES.has(role))) return MARKER_SHEET;
-        if (roleCodes.some((role) => WORKER_ROLE_CODES.has(role))) return WORKER_SHEET;
+    private static sheetNameFromRoleCodes(roleCodes: string[], roleSets: Record<string, Set<string>>): string | null {
+        if (roleCodes.some((role) => roleSets[APPROVER_SHEET].has(role))) return APPROVER_SHEET;
+        if (roleCodes.some((role) => roleSets[MARKER_SHEET].has(role))) return MARKER_SHEET;
+        if (roleCodes.some((role) => roleSets[WORKER_SHEET].has(role))) return WORKER_SHEET;
         return null;
     }
 
-    private static resolveAttendanceWorkerRoleCodes(roleCodes: string[]): string[] {
-        const workerRoleCodes = roleCodes.filter((role) => WORKER_ROLE_CODES.has(role));
+    private static resolveAttendanceWorkerRoleCodes(roleCodes: string[], roleSets: Record<string, Set<string>>): string[] {
+        const workerRoleCodes = roleCodes.filter((role) => roleSets[WORKER_SHEET].has(role));
         return workerRoleCodes.length ? workerRoleCodes : roleCodes;
     }
 
     private static resolveAttendanceStaffSheet(
         staffType: string,
-        roleCodes: string[]
+        roleCodes: string[],
+        sheetConfig: AttendanceSheetConfig
     ): { sheetName: string; roleCodes: string[] } | null {
+        const { roleSets, defaultStaffRoles } = sheetConfig;
         if (staffType === attendanceStaffTypes.APPROVER) {
-            const approverRoleCodes = roleCodes.filter((role) => APPROVER_ROLE_CODES.has(role));
+            const approverRoleCodes = roleCodes.filter((role) => roleSets[APPROVER_SHEET].has(role));
             return {
                 sheetName: APPROVER_SHEET,
-                roleCodes: approverRoleCodes.length ? approverRoleCodes : [DEFAULT_APPROVER_STAFF_ROLE_CODE],
+                roleCodes: approverRoleCodes.length ? approverRoleCodes : [defaultStaffRoles[APPROVER_SHEET]],
             };
         }
         if (staffType === attendanceStaffTypes.OWNER) {
-            const markerRoleCodes = roleCodes.filter((role) => MARKER_ROLE_CODES.has(role));
+            const markerRoleCodes = roleCodes.filter((role) => roleSets[MARKER_SHEET].has(role));
             return {
                 sheetName: MARKER_SHEET,
-                roleCodes: markerRoleCodes.length ? markerRoleCodes : [DEFAULT_MARKER_STAFF_ROLE_CODE],
+                roleCodes: markerRoleCodes.length ? markerRoleCodes : [defaultStaffRoles[MARKER_SHEET]],
             };
         }
 
-        const roleBasedSheetName = this.sheetNameFromRoleCodes(roleCodes);
+        const roleBasedSheetName = this.sheetNameFromRoleCodes(roleCodes, roleSets);
         if (!roleBasedSheetName || roleBasedSheetName === WORKER_SHEET) return null;
         return { sheetName: roleBasedSheetName, roleCodes };
     }
 
-    private static classifyCampaignUserToSheet(rawData: Record<string, unknown>): string | null {
-        return this.sheetNameFromRoleCodes(this.extractRoleCodes(rawData));
+    private static classifyCampaignUserToSheet(rawData: Record<string, unknown>, roleSets: Record<string, Set<string>>): string | null {
+        return this.sheetNameFromRoleCodes(this.extractRoleCodes(rawData), roleSets);
     }
 
     private static displayNameFromStaff(staff: AttendanceStaffRow | undefined): string {

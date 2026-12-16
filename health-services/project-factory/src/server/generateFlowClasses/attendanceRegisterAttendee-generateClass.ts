@@ -10,11 +10,7 @@ import { decrypt } from "../utils/cryptUtils";
 import { formatEpochAsSheetDate } from "../utils/attendanceIdentityUtils";
 import { httpRequest } from "../utils/request";
 import config from "../config";
-
-// Role codes for classifying users into sheets (priority order — first match wins)
-const APPROVER_ROLES = new Set(["PROXIMITY_SUPERVISOR", "CAMPAIGN_SUPERVISOR"]);
-const MARKER_ROLES = new Set(["WAREHOUSE_MANAGER", "TEAM_SUPERVISOR"]);
-const WORKER_ROLES = new Set(["DISTRIBUTOR", "REGISTRAR", "FIELD_SUPPORT", "HEALTH_FACILITY_WORKER"]);
+import { resolveAttendanceSheetConfig } from "../utils/attendanceRegisterUserBulkMappingUtils";
 
 const WORKER_SHEET = "HCM_REGISTER_WORKER_SHEET";
 const MARKER_SHEET = "HCM_REGISTER_MARKER_SHEET";
@@ -151,9 +147,9 @@ export class TemplateClass {
         }
         logger.info(`No stored attendee rows found for register ${registerServiceCode} — falling back to HRMS generation`);
 
-        // Allowed boundary codes per sheet come from MDMS boundaryFilter config
-        const getBoundaryFilter = (sheetName: string) =>
-            templateConfig?.sheets?.find((s: any) => s.sheetName === sheetName)?.boundaryFilter;
+        const sheetConfig = await resolveAttendanceSheetConfig(tenantId, responseToSend?.requestInfo);
+        const getBoundaryFilter = (sheetName: string) => sheetConfig.boundaryFilters[sheetName]
+            ?? templateConfig?.sheets?.find((s: any) => s.sheetName === sheetName)?.boundaryFilter;
 
         const [workerCodes, markerCodes, approverCodes] = await Promise.all([
             this.resolveAllowedBoundaryCodes(tenantId, hierarchyType, localityCode, getBoundaryFilter(WORKER_SHEET)),
@@ -178,7 +174,7 @@ export class TemplateClass {
             // Fallback: collect from individual multiselect columns
             const roleCodes = this.getRoleCodes(rawData);
 
-            const sheet = this.classifyUserToSheet(roleCodes);
+            const sheet = this.classifyUserToSheet(roleCodes, sheetConfig.roleSets);
             if (!sheet) continue;
 
             const boundaryCode = rawData["HCM_ADMIN_CONSOLE_BOUNDARY_CODE_MANDATORY"] || rawData["HCM_ADMIN_CONSOLE_BOUNDARY_CODE"] || "";
@@ -307,15 +303,9 @@ export class TemplateClass {
      * Classify user to a sheet based on role codes (priority: APPROVER > MARKER > WORKER).
      * Returns the sheet constant or null if no matching roles.
      */
-    private static classifyUserToSheet(roleCodes: string[]): string | null {
-        for (const role of roleCodes) {
-            if (APPROVER_ROLES.has(role)) return APPROVER_SHEET;
-        }
-        for (const role of roleCodes) {
-            if (MARKER_ROLES.has(role)) return MARKER_SHEET;
-        }
-        for (const role of roleCodes) {
-            if (WORKER_ROLES.has(role)) return WORKER_SHEET;
+    private static classifyUserToSheet(roleCodes: string[], roleSets: Record<string, Set<string>>): string | null {
+        for (const sheetName of [APPROVER_SHEET, MARKER_SHEET, WORKER_SHEET]) {
+            if (roleCodes.some((role) => roleSets[sheetName].has(role))) return sheetName;
         }
         return null;
     }
@@ -349,22 +339,18 @@ export class TemplateClass {
 
     /**
      * Read role codes from user data.
-     * Tries the cached CONCATENATE column first; falls back to individual multiselect columns (1-n).
+     * Union of the cached CONCATENATE column and the individual multiselect columns (1-n).
      * PRD: "roles should be checked from all roles columns in the user sheet 1-n"
      */
     private static getRoleCodes(rawData: any): string[] {
-        const baseRole: string = rawData["HCM_ADMIN_CONSOLE_USER_ROLE"] || "";
-        if (baseRole.trim()) {
-            return baseRole.split(",").map((r: string) => r.trim().toUpperCase()).filter(Boolean);
-        }
-        // Fallback: read individual multiselect columns
-        const codes: string[] = [];
+        const baseRole: string = typeof rawData["HCM_ADMIN_CONSOLE_USER_ROLE"] === "string" ? rawData["HCM_ADMIN_CONSOLE_USER_ROLE"] : "";
+        const codes = new Set(baseRole.split(",").map((r: string) => r.trim().toUpperCase()).filter(Boolean));
         for (let i = 1; i <= 5; i++) {
             const val = rawData[`HCM_ADMIN_CONSOLE_USER_ROLE_MULTISELECT_${i}`];
             if (val && typeof val === "string" && val.trim()) {
-                codes.push(val.trim().toUpperCase());
+                codes.add(val.trim().toUpperCase());
             }
         }
-        return codes;
+        return Array.from(codes);
     }
 }

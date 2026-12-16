@@ -336,6 +336,14 @@ The console downloads the current register list from `resource_details.processed
 - rows are rewritten in place (values moved up, leftovers blanked) rather than spliced, because this path does not reload the schema to re-apply per-row validations
 - each owed row logs `refresh outcome resource=… outcome=… durationMs=…` (`refreshed`, `refreshedElsewhere`, `alreadyCorrect`, `nothingToRefresh`, `stillRunning`, `waitedOut`, `failed`) — this work sits inside a search, so the withheld rate and the latency it adds have to be visible without a metrics stack
 
+### Attendance sheet tabs are MDMS-driven (shared with excel-ingestion)
+Which users land on the Worker / Marker / Approver tab comes from MDMS `HCM-ADMIN-CONSOLE.excelIngestionGenerate`, record `attendanceRegisterAttendee`, loaded once per generation by `resolveAttendanceSheetConfig` (`utils/attendanceRegisterUserBulkMappingUtils.ts`). Both attendance generate classes use it; excel-ingestion's `MDMSConfigService.getAttendanceRoleConfig` applies the same rule, so **change both together**.
+- `attendanceRoleConfig` (`{HCM_REGISTER_<WORKER|MARKER|APPROVER>_SHEET: [roles]}`): sheet key present → exactly that list (`[]` = no roles); key missing → full `FALLBACK_ATTENDANCE_ROLE_CONFIG`; a role on several sheets → APPROVER > MARKER > WORKER. Codes are `trim().toUpperCase()`d.
+- Fallback (identical in Java): Approver `PROXIMITY_SUPERVISOR, CAMPAIGN_SUPERVISOR`; Marker `TEAM_SUPERVISOR, WAREHOUSE_MANAGER`; Worker `DISTRIBUTOR, REGISTRAR, FIELD_SUPPORT, HEALTH_FACILITY_WORKER`.
+- Default staff role for staffType APPROVER / OWNER = first MDMS role of that sheet, else `FALLBACK_DEFAULT_STAFF_ROLE`. Register staff are routed by staffType, never by that role, so an empty or overlapping MDMS list cannot move them.
+- `sheets[].boundaryFilter` per sheet: MDMS → `templateConfig` → default (Approver `ANCESTOR_AND_SELF`, others self). A Worker filter from either source disables distributor scoping (`resolveDistributorScope`).
+- MDMS failure or no record → full fallback, never an error.
+
 ### Shared-across-family resource resolution
 
 Child (and nested-child) campaigns inherit the parent's `campaignNumber` (`campaignUtils.ts:1065`) but get a distinct `campaignId`. `eg_cm_resource_details` is keyed by `campaignid`, so a search by a descendant's id misses rows held under an ancestor. Resource types whose underlying entity is `campaignNumber`-scoped (currently `attendanceRegister`, `attendanceRegisterAttendee`) set `sharedAcrossCampaignFamily: true` in `resourceTypeRegistry.ts`. When **every** searched type is shared, `searchResourceDetails` resolves `campaignNumber` (`getCampaignStatusFromDB`) → all family `campaignId`s (`getCampaignIdsByCampaignNumber`) → queries `campaignid = ANY(...)` newest-first, dedupe by `(type, parentResourceId)`. Read-side only — the API contract is unchanged (internal `campaignIds` field, not on the zod schema). Write-path parent validation (`createResourceDetail`) stays `campaignId`-scoped.
@@ -425,9 +433,21 @@ Each layer has one job. Never mix concerns or bleed entity logic across layers.
 
 ---
 
+## Local Build & Test — Memory Guard
+
+A full local build/test run once filled host RAM + swap (13 GB box). ts-jest spawns one worker per CPU (16) and each compiles the TS graph.
+
+- Never run bare `yarn test`, `npm test`, `yarn build` or `tsc` locally.
+- Always wrap in a hard memory cap and limit workers:
+  - Tests: `systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 npx jest --maxWorkers=2 <pattern>`
+  - Type check: `systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 env NODE_OPTIONS=--max-old-space-size=2048 npx tsc --noEmit`
+- Run only the suites for the files you changed (`<pattern>` e.g. `attendanceRegister`); full suite only when asked.
+- One heavy command at a time — never build and test in parallel, never in background alongside another.
+- Killed by the cap (exit 137 / OOM) → lower `--maxWorkers` to 1 (`-i`); do not raise the cap.
+
 ## Unit Testing
 
-**Framework**: Jest + ts-jest. Test files in `src/server/__tests__/`. Run: `yarn test`.
+**Framework**: Jest + ts-jest. Test files in `src/server/__tests__/`. Run via the Memory Guard command above.
 
 ### Coverage Requirements
 Every task must include tests covering:
@@ -522,8 +542,8 @@ Every review of a diff or PR on this service must check all items below. A revie
 
 ## Verification Checklist
 
-- [ ] `npm run build` — zero new errors
-- [ ] `yarn test` — no new failures; new code covered (happy path, error branches, edge cases)
+- [ ] Capped `tsc --noEmit` (see Memory Guard) — zero new errors
+- [ ] Capped `jest --maxWorkers=2` (see Memory Guard) — no new failures; new code covered (happy path, error branches, edge cases)
 - [ ] No `any`, no unchecked casts, no unguarded `!`
 - [ ] Domain IDs/codes use branded types from `config/models/brandedTypes.ts`
 - [ ] All exported functions have explicit return types

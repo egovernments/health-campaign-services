@@ -13,7 +13,6 @@ import org.egov.excelingestion.service.CryptoService;
 import org.egov.excelingestion.service.MDMSConfigService;
 import org.egov.excelingestion.service.MDMSService;
 import org.egov.excelingestion.util.SchemaColumnDefUtil;
-import org.egov.excelingestion.web.models.mdms.ExcelIngestionGenerateData;
 import org.egov.excelingestion.web.models.*;
 import org.egov.common.contract.request.RequestInfo;
 import org.egov.excelingestion.util.RequestInfoUtil;
@@ -52,13 +51,6 @@ public class AttendanceRegisterAttendeeSheetGenerator implements IExcelPopulator
     private static final String WORKER_SHEET = "HCM_REGISTER_WORKER_SHEET";
     private static final String MARKER_SHEET = "HCM_REGISTER_MARKER_SHEET";
     private static final String APPROVER_SHEET = "HCM_REGISTER_APPROVER_SHEET";
-
-    // Fallback role sets used when MDMS config is absent (safety net, avoids silent breakage)
-    private static final Map<String, List<String>> FALLBACK_ROLE_CONFIG = Map.of(
-            WORKER_SHEET,   List.of("DISTRIBUTOR", "REGISTRAR", "FIELD_SUPPORT", "HEALTH_FACILITY_WORKER"),
-            MARKER_SHEET,   List.of("WAREHOUSE_MANAGER", "TEAM_SUPERVISOR", "CAMPAIGN_SUPERVISOR"),
-            APPROVER_SHEET, List.of("PROXIMITY_SUPERVISOR")
-    );
 
     // Sheet priority order: first match wins (APPROVER beats MARKER beats WORKER)
     private static final List<String> SHEET_PRIORITY = List.of(APPROVER_SHEET, MARKER_SHEET, WORKER_SHEET);
@@ -114,9 +106,8 @@ public class AttendanceRegisterAttendeeSheetGenerator implements IExcelPopulator
         List<ColumnDef> columnDefs = fetchSchemaColumnDefs(sheetConfig.getSchemaName(), tenantId, requestInfo);
 
         // 2. Fetch role config from MDMS (with fallback to hardcoded defaults)
-        Map<String, List<String>> attendanceRoleConfig = fetchAttendanceRoleConfig(tenantId, requestInfo);
-        // Build role → sheet map from MDMS config (priority order: APPROVER > MARKER > WORKER)
-        Map<String, String> roleToSheetMap = buildRoleToSheetMap(attendanceRoleConfig);
+        Map<String, String> roleToSheetMap = MDMSConfigService.toRoleToSheetMap(
+                mdmsConfigService.getAttendanceRoleConfig(requestInfo, tenantId));
 
         // 3. Resolve registerId (from referenceId when referenceType is attendanceRegister, else additionalDetails)
         String registerId = resolveRegisterId(generateResource);
@@ -750,43 +741,6 @@ public class AttendanceRegisterAttendeeSheetGenerator implements IExcelPopulator
             }
         }
         return null;
-    }
-
-    /**
-     * Build role → sheet map from MDMS attendanceRoleConfig.
-     * Iterates SHEET_PRIORITY (APPROVER → MARKER → WORKER) and uses putIfAbsent so the
-     * first (highest-priority) sheet wins for any role that appears in multiple sheets.
-     */
-    private Map<String, String> buildRoleToSheetMap(Map<String, List<String>> attendanceRoleConfig) {
-        Map<String, String> roleToSheet = new HashMap<>();
-        // First sheet in priority order wins — putIfAbsent skips subsequent lower-priority mappings
-        for (String sheet : SHEET_PRIORITY) {
-            List<String> roles = attendanceRoleConfig.getOrDefault(sheet, Collections.emptyList());
-            for (String role : roles) {
-                roleToSheet.putIfAbsent(role, sheet);
-            }
-        }
-        return roleToSheet;
-    }
-
-    /**
-     * Fetch attendanceRoleConfig from MDMS generate config.
-     * Falls back to FALLBACK_ROLE_CONFIG if MDMS returns no data.
-     */
-    private Map<String, List<String>> fetchAttendanceRoleConfig(String tenantId, RequestInfo requestInfo) {
-        try {
-            ExcelIngestionGenerateData generateData = mdmsConfigService.getExcelIngestionGenerateConfig(
-                    requestInfo, tenantId,
-                    ProcessingConstants.MDMS_ATTENDANCE_REGISTER_ATTENDEE_CONFIG_NAME);
-            if (generateData != null && !generateData.getAttendanceRoleConfig().isEmpty()) {
-                log.info("Loaded attendanceRoleConfig from MDMS for tenant {}", tenantId);
-                return generateData.getAttendanceRoleConfig();
-            }
-        } catch (Exception e) {
-            log.warn("Failed to fetch attendanceRoleConfig from MDMS for tenant {}: {}", tenantId, e.getMessage());
-        }
-        log.warn("Using fallback attendanceRoleConfig for tenant {}", tenantId);
-        return FALLBACK_ROLE_CONFIG;
     }
 
     private String getStringValue(Map<String, Object> map, String key) {

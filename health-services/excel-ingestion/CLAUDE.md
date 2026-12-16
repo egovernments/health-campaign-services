@@ -150,3 +150,16 @@ if (validStatuses.contains(status)) {
 - **NEVER sacrifice O(n) for readability** - time complexity comes first
 - **Space-time tradeoffs** - consider both memory and speed
 - **Simplicity wins** - unless performance is critically impacted
+
+## Local Build & Test — Memory Guard
+
+- Never run bare `mvn test` / `mvn package` locally; a full build once filled host RAM + swap.
+- Always cap memory and run only targeted tests:
+  - `systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 env MAVEN_OPTS=-Xmx1g mvn -q -T1 test -Prun-tests -DforkCount=1 -DargLine=-Xmx1g -Dtest='<Pattern>*'`
+- One heavy command at a time — never run alongside a project-factory build/test.
+- Killed by the cap (exit 137) → narrow `-Dtest`; do not raise the cap.
+
+## Attendance Sheet Role Config (shared with project-factory)
+- `MDMSConfigService.getAttendanceRoleConfig` is the only place that resolves `attendanceRoleConfig`; both attendance generators call it.
+- Rule and fallback lists must match project-factory `resolveAttendanceSheetConfig` (`utils/attendanceRegisterUserBulkMappingUtils.ts`) — change both together. Full rule: project-factory `CLAUDE.md`, "Attendance sheet tabs are MDMS-driven".
+- Bulk generator routes register staff by staffType (`_sheetName`), not by the default role, so MDMS lists cannot move OWNER/APPROVER staff.

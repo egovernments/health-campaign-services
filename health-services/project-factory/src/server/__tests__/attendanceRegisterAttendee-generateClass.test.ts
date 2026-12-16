@@ -18,11 +18,14 @@ jest.mock('../utils/genericUtils', () => ({
 }));
 
 jest.mock('../service/campaignManageService', () => ({ searchProjectTypeCampaignService: jest.fn() }));
-jest.mock('../api/coreApis', () => ({ searchBoundaryRelationshipData: jest.fn() }));
+jest.mock('../api/coreApis', () => ({ searchBoundaryRelationshipData: jest.fn(), searchMDMSDataViaV2Api: jest.fn() }));
 jest.mock('../utils/cryptUtils', () => ({ decrypt: jest.fn() }));
 jest.mock('../utils/request', () => ({ httpRequest: jest.fn() }));
 
 import { TemplateClass } from '../generateFlowClasses/attendanceRegisterAttendee-generateClass';
+import { buildAttendanceSheetConfig } from '../utils/attendanceRegisterUserBulkMappingUtils';
+
+const fallbackRoleSets = buildAttendanceSheetConfig(undefined).roleSets;
 import { searchProjectTypeCampaignService } from '../service/campaignManageService';
 import { getCurrentProcesses, getRelatedDataWithCampaign } from '../utils/genericUtils';
 import { httpRequest } from '../utils/request';
@@ -125,12 +128,12 @@ describe("default attendance campaign dates", () => {
 
 describe("role classification", () => {
     it("classifies CAMPAIGN_SUPERVISOR into approver sheet", () => {
-        const sheet = (TemplateClass as any).classifyUserToSheet(["CAMPAIGN_SUPERVISOR"]);
+        const sheet = (TemplateClass as any).classifyUserToSheet(["CAMPAIGN_SUPERVISOR"], fallbackRoleSets);
         expect(sheet).toBe(APPROVER_SHEET);
     });
 
     it("keeps approver precedence when campaign supervisor and marker roles coexist", () => {
-        const sheet = (TemplateClass as any).classifyUserToSheet(["TEAM_SUPERVISOR", "CAMPAIGN_SUPERVISOR"]);
+        const sheet = (TemplateClass as any).classifyUserToSheet(["TEAM_SUPERVISOR", "CAMPAIGN_SUPERVISOR"], fallbackRoleSets);
         expect(sheet).toBe(APPROVER_SHEET);
         expect(sheet).not.toBe(MARKER_SHEET);
     });
