@@ -90,6 +90,9 @@ public class FacilityValidationProcessor implements IWorkbookProcessor {
             validateNameCharacters(sheetData, ProcessingConstants.FACILITY_NAME_COLUMN_KEY,
                     ProcessingConstants.FACILITY_CODE_COLUMN_KEY, errors, localizationMap);
 
+            // A new Active facility may not take the name of a facility already listed
+            validateNewFacilityNames(sheetData, errors, localizationMap);
+
             // Validate boundary keys for active facilities
             validateBoundaryKeys(sheetData, errors, localizationMap);
 
@@ -328,6 +331,55 @@ public class FacilityValidationProcessor implements IWorkbookProcessor {
                     ValidationConstants.DEFAULT_NAME_INVALID_CHARACTERS));
             errors.add(error);
         }
+    }
+
+    /**
+     * A new Active facility (no facility code yet) may not take the name of a facility already listed in the sheet:
+     * that facility is in the registry, so the facility service refuses to create a second one with its name. The
+     * planner marks the listed row Active instead. When another Active row has the name, the unique-name check of
+     * the schema reports it, so it is not reported twice.
+     */
+    static void validateNewFacilityNames(List<Map<String, Object>> sheetData, List<ValidationError> errors,
+                                         Map<String, String> localizationMap) {
+        Set<String> listedNames = new HashSet<>();
+        Map<String, Integer> activeRowsByName = new HashMap<>();
+        for (Map<String, Object> rowData : sheetData) {
+            String name = trimmedFacilityName(rowData);
+            if (name == null) {
+                continue;
+            }
+            if (hasValue(rowData, ProcessingConstants.FACILITY_CODE_COLUMN_KEY)) {
+                listedNames.add(name);
+            }
+            if (isActiveFacility(rowData)) {
+                activeRowsByName.merge(name, 1, Integer::sum);
+            }
+        }
+        for (Map<String, Object> rowData : sheetData) {
+            String name = trimmedFacilityName(rowData);
+            if (name == null || !isActiveFacility(rowData) || hasValue(rowData, ProcessingConstants.FACILITY_CODE_COLUMN_KEY)
+                    || !listedNames.contains(name) || activeRowsByName.get(name) > 1) {
+                continue;
+            }
+            ValidationError error = new ValidationError();
+            error.setRowNumber((Integer) rowData.get("__actualRowNumber__"));
+            error.setColumnName(ProcessingConstants.FACILITY_NAME_COLUMN_KEY);
+            error.setStatus(ValidationConstants.STATUS_INVALID);
+            error.setErrorDetails(LocalizationUtil.getLocalizedMessage(localizationMap,
+                    ValidationConstants.HCM_FACILITY_NAME_ALREADY_IN_SHEET,
+                    ValidationConstants.DEFAULT_FACILITY_NAME_ALREADY_IN_SHEET));
+            errors.add(error);
+        }
+    }
+
+    private static String trimmedFacilityName(Map<String, Object> rowData) {
+        String name = ExcelUtil.getValueAsString(rowData.get(ProcessingConstants.FACILITY_NAME_COLUMN_KEY));
+        return name == null || name.trim().isEmpty() ? null : name.trim();
+    }
+
+    private static boolean isActiveFacility(Map<String, Object> rowData) {
+        return ValidationConstants.USAGE_ACTIVE.equals(
+                ExcelUtil.getValueAsString(rowData.get(ProcessingConstants.FACILITY_USAGE_COLUMN_KEY)));
     }
 
     /** True when the name (spaces around it ignored) uses only the allowed characters. */

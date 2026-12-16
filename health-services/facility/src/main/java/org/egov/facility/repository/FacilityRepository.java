@@ -109,6 +109,28 @@ public class FacilityRepository extends GenericRepository<Facility> {
     }
 
     /**
+     * Finds the undeleted facilities, sites left out, whose name (spaces around it ignored) is one of the given names.
+     *
+     * @param tenantId  the tenant identifier to scope the query
+     * @param names     the names to look up, already trimmed
+     * @param siteTypes upper-case site types (MDMS HCM.OUTSIDE_HOUSEHOLD_TYPES); facilities with such a usage are left out
+     * @return the matching facilities
+     * @throws InvalidTenantIdException if the provided tenantId is invalid
+     */
+    public List<Facility> findUndeletedByNames(String tenantId, List<String> names, List<String> siteTypes) throws InvalidTenantIdException {
+        String query = String.format("SELECT *, a.id as aid,a.tenantid as atenantid, a.clientreferenceid as aclientreferenceid FROM %s.facility f LEFT JOIN %s.address a ON f.addressid = a.id WHERE f.tenantId = :tenantId AND f.isDeleted = false AND TRIM(f.name) IN (:names)", SCHEMA_REPLACE_STRING, SCHEMA_REPLACE_STRING);
+        Map<String, Object> paramMap = new HashMap<>();
+        paramMap.put("tenantId", tenantId);
+        paramMap.put("names", names);
+        if (!CollectionUtils.isEmpty(siteTypes)) {
+            query = query + " AND (f.usage IS NULL OR UPPER(f.usage) NOT IN (:siteTypes))";
+            paramMap.put("siteTypes", siteTypes);
+        }
+        query = multiStateInstanceUtil.replaceSchemaPlaceholder(query, tenantId);
+        return this.namedParameterJdbcTemplate.query(query, paramMap, this.rowMapper);
+    }
+
+    /**
      * Finds and retrieves a list of Facility objects based on the given search criteria and pagination details.
      *
      * @param searchObject    the search object containing query criteria for filtering Facility records

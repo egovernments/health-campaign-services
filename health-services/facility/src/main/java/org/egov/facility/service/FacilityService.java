@@ -21,6 +21,7 @@ import org.egov.facility.validator.FNonExistentValidator;
 import org.egov.facility.validator.FNullIdValidator;
 import org.egov.facility.validator.FRowVersionValidator;
 import org.egov.facility.validator.FUniqueEntityValidator;
+import org.egov.facility.validator.FUniqueNameValidator;
 import org.springframework.stereotype.Service;
 import org.springframework.util.ReflectionUtils;
 
@@ -62,7 +63,8 @@ public class FacilityService {
 
     private final Predicate<Validator<FacilityBulkRequest, Facility>> isApplicableForCreate =
             validator -> validator.getClass().equals(FBoundaryValidator.class)
-                    || validator.getClass().equals(FOutsideHouseholdSiteValidator.class);
+                    || validator.getClass().equals(FOutsideHouseholdSiteValidator.class)
+                    || validator.getClass().equals(FUniqueNameValidator.class);
 
     private final Predicate<Validator<FacilityBulkRequest, Facility>> isApplicableForUpdate =
             validator -> validator.getClass().equals(FIsDeletedValidator.class)

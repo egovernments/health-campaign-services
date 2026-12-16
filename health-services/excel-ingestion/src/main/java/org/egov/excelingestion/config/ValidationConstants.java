@@ -32,6 +32,10 @@ public class ValidationConstants {
     public static final String HCM_VALIDATION_INVALID_USAGE = "HCM_VALIDATION_INVALID_USAGE";
     public static final String DEFAULT_INVALID_USAGE =
             "Usage must be either 'Active' or 'Inactive'.";
+    // Facilities List - a new Active facility may not take the name of a facility already listed (it already exists)
+    public static final String HCM_FACILITY_NAME_ALREADY_IN_SHEET = "HCM_FACILITY_NAME_ALREADY_IN_SHEET";
+    public static final String DEFAULT_FACILITY_NAME_ALREADY_IN_SHEET =
+            "A facility with this name is already in the sheet. Mark that row Active instead of adding a new one.";
 
     // Facility Name and Site Name may use any character except ! @ # $ % ^ * ; < > ? | \ ~ { } [ ] " = +, the curly
     // double quotes and control characters

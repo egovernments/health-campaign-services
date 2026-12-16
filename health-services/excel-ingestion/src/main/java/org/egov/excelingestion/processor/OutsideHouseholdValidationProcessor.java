@@ -172,8 +172,9 @@ public class OutsideHouseholdValidationProcessor implements IWorkbookProcessor {
      * A site is its type + category + boundary + name (case and extra spaces ignored, as project-factory matches sites).
      * A row the planner adds (no site id yet) that repeats another row is an error, like a repeated name in the
      * Facilities List. Pre-filled rows are sites that already exist, so they are never errors themselves, even if
-     * two of them share a name. Rows without a type, boundary or name are left to the other checks; a blank category
-     * counts as its own value.
+     * two of them share a name. Only Active rows the planner adds are checked: project-factory does not create an
+     * Inactive one that repeats another row. Rows without a type, boundary or name are left to the other checks; a
+     * blank category counts as its own value.
      */
     private void validateNoDuplicateSites(List<Map<String, Object>> sheetData, List<ValidationError> errors,
                                           Map<String, String> localizationMap) {
@@ -187,7 +188,7 @@ public class OutsideHouseholdValidationProcessor implements IWorkbookProcessor {
         Set<String> newSites = new HashSet<>();
         for (Map<String, Object> rowData : sheetData) {
             String key = siteKey(rowData);
-            if (key == null || isExistingSite(rowData)) {
+            if (key == null || isExistingSite(rowData) || !isActiveSite(rowData)) {
                 continue;
             }
             if (existingSites.contains(key) || !newSites.add(key)) {
@@ -195,6 +196,11 @@ public class OutsideHouseholdValidationProcessor implements IWorkbookProcessor {
                         ValidationConstants.HCM_OUTSIDE_HOUSEHOLD_DUPLICATE_SITE, ValidationConstants.DEFAULT_OUTSIDE_HOUSEHOLD_DUPLICATE_SITE));
             }
         }
+    }
+
+    private static boolean isActiveSite(Map<String, Object> rowData) {
+        return ValidationConstants.USAGE_ACTIVE.equals(
+                ExcelUtil.getValueAsString(rowData.get(ProcessingConstants.OUTSIDE_HOUSEHOLD_USAGE_COLUMN_KEY)));
     }
 
     private static boolean isExistingSite(Map<String, Object> rowData) {

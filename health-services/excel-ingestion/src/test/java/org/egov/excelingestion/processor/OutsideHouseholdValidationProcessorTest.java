@@ -111,7 +111,7 @@ class OutsideHouseholdValidationProcessorTest {
         // Same type + category + boundary + name, also when only case / spacing differ: later rows are errors
         Map<String, Object> first = validRow(3, "Active", "V1");
         first.put(ProcessingConstants.OUTSIDE_HOUSEHOLD_NAME_COLUMN_KEY, "Main Market");
-        Map<String, Object> repeat = validRow(4, "Inactive", "V1");
+        Map<String, Object> repeat = validRow(4, "Active", "V1");
         repeat.put(ProcessingConstants.OUTSIDE_HOUSEHOLD_NAME_COLUMN_KEY, "main  market ");
         Map<String, Object> otherBoundary = validRow(5, "Active", "V2");
         otherBoundary.put(ProcessingConstants.OUTSIDE_HOUSEHOLD_NAME_COLUMN_KEY, "Main Market");
@@ -152,6 +152,24 @@ class OutsideHouseholdValidationProcessorTest {
 
         assertEquals(1, errors.size(), errors.toString());
         assertEquals(5, errors.get(0).getRowNumber());
+    }
+
+    @Test
+    void anInactiveRowRepeatingASiteIsNotAnError() {
+        // Only Active rows count: project-factory does not create an Inactive row that repeats another row
+        Map<String, Object> existing = validRow(3, "Inactive", "V1");
+        existing.put(ProcessingConstants.OUTSIDE_HOUSEHOLD_NAME_COLUMN_KEY, "Old Market");
+        existing.put(ProcessingConstants.OUTSIDE_HOUSEHOLD_CLIENT_REFERENCE_ID_COLUMN_KEY, "CRID-A");
+        Map<String, Object> newInactiveA = validRow(4, "Inactive", "V1");
+        newInactiveA.put(ProcessingConstants.OUTSIDE_HOUSEHOLD_NAME_COLUMN_KEY, "old market");
+        Map<String, Object> newActive = validRow(5, "Active", "V1");
+        newActive.put(ProcessingConstants.OUTSIDE_HOUSEHOLD_NAME_COLUMN_KEY, "New Market");
+        Map<String, Object> newInactiveB = validRow(6, "Inactive", "V1");
+        newInactiveB.put(ProcessingConstants.OUTSIDE_HOUSEHOLD_NAME_COLUMN_KEY, "New Market");
+
+        List<ValidationError> errors = run(List.of(existing, newInactiveA, newActive, newInactiveB));
+
+        assertTrue(errors.isEmpty(), errors.toString());
     }
 
     @Test

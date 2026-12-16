@@ -1262,3 +1262,77 @@ describe('reusableOtherCampaignUsers (clone with its own sheet)', () => {
         expect(reusableOtherCampaignUsers(users, 'CMP-CLONE', true)).toEqual([]);
     });
 });
+
+describe('rows that repeat a facility name or a site (the upload lets Inactive rows repeat)', () => {
+    const listed = (name: string, boundary: string, usage: string, code: string) =>
+        ({ ...facilityRow(name, boundary, usage), HCM_ADMIN_CONSOLE_FACILITY_CODE: code });
+    const savedFacilities = (topics: Record<string, any[]>) =>
+        (topics['save-sheet'] || []).filter((d: any) => d.type === 'facility' && !d.data?.HCM_ADMIN_CONSOLE_OUTSIDE_HOUSEHOLD_CLIENT_REFERENCE_ID);
+    const savedSites = (topics: Record<string, any[]>) =>
+        (topics['save-sheet'] || []).filter((d: any) => d.type === 'facility' && d.data?.HCM_ADMIN_CONSOLE_OUTSIDE_HOUSEHOLD_CLIENT_REFERENCE_ID);
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        getRelatedMock.mockResolvedValue([] as any);
+        setFacilityLinks([] as any);
+    });
+
+    it('saves one row for two listed Inactive facilities with one name, so the name key does not clash', async () => {
+        installSheetRouter({ FACILIT: [listed('PHC A', 'B1', 'Inactive', 'F-1'), listed('PHC A', 'B2', 'Inactive', 'F-2'), facilityRow('PHC B', 'B1')] });
+        const topics = collectAllTopics();
+        await processCampaignFacilitiesFromExcelData(tn, 'fs-1', localizationMap, campaignDetails);
+        expect(savedFacilities(topics).map((d: any) => [d.uniqueIdentifier, d.uniqueIdAfterProcess])).toEqual([['PHC A', 'F-1'], ['PHC B', null]]);
+        expect(mapKeys(topics['save-map'])).toEqual(['PHC B#B1']);
+    });
+
+    it('keeps the Active row of a name even when an Inactive row of that name comes first, on an earlier page', async () => {
+        installSheetRouter({ FACILIT: [listed('PHC A', 'B1', 'Inactive', 'F-1'), listed('PHC A', 'B2', 'Active', 'F-2')] });
+        const topics = collectAllTopics();
+        await processCampaignFacilitiesFromExcelData(tn, 'fs-1', localizationMap, campaignDetails);
+        expect(savedFacilities(topics).map((d: any) => [d.uniqueIdentifier, d.uniqueIdAfterProcess])).toEqual([['PHC A', 'F-2']]);
+        expect(mapKeys(topics['save-map'])).toEqual(['PHC A#B2']);
+    });
+
+    it('does not create a new Inactive facility whose name a listed facility has, even when the new row comes first', async () => {
+        installSheetRouter({ FACILIT: [facilityRow('PHC A', 'B1', 'Inactive'), listed('PHC A', 'B2', 'Inactive', 'F-1')] });
+        const topics = collectAllTopics();
+        await processCampaignFacilitiesFromExcelData(tn, 'fs-1', localizationMap, campaignDetails);
+        expect(savedFacilities(topics).map((d: any) => [d.uniqueIdentifier, d.uniqueIdAfterProcess])).toEqual([['PHC A', 'F-1']]);
+    });
+
+    it('creates one facility for two new Inactive rows with one name', async () => {
+        installSheetRouter({ FACILIT: [facilityRow('PHC N', 'B1', 'Inactive'), facilityRow('PHC N', 'B2', 'Inactive')] });
+        const topics = collectAllTopics();
+        await processCampaignFacilitiesFromExcelData(tn, 'fs-1', localizationMap, campaignDetails);
+        expect(savedFacilities(topics).map((d: any) => [d.uniqueIdentifier, d.data.HCM_ADMIN_CONSOLE_BOUNDARY_CODE])).toEqual([['PHC N', 'B1']]);
+    });
+
+    it('does not create a new Inactive site that repeats a listed site, an Active site or an earlier new Inactive site', async () => {
+        installSheetRouter({
+            FACILIT: [facilityRow('F1', 'B1')],
+            OUTSIDE_HOUSE: [
+                newOutsideHouseholdRow('old market', 'B2', 'Inactive'),
+                outsideHouseholdRow('Old Market', 'B2', 'Inactive'),
+                newOutsideHouseholdRow('New Market', 'B2', 'Active'),
+                newOutsideHouseholdRow('New Market', 'B2', 'Inactive'),
+                newOutsideHouseholdRow('Bus Stop', 'B2', 'Inactive'),
+                newOutsideHouseholdRow('bus  stop', 'B2', 'Inactive'),
+            ],
+        });
+        const topics = collectAllTopics();
+        await processCampaignFacilitiesFromExcelData(tn, 'fs-1', localizationMap, campaignDetails);
+        expect(savedSites(topics).map((d: any) => [d.data.HCM_ADMIN_CONSOLE_FACILITY_NAME, d.data.HCM_ADMIN_CONSOLE_FACILITY_USAGE]))
+            .toEqual([['Old Market', 'Inactive'], ['New Market', 'Active'], ['Bus Stop', 'Inactive']]);
+    });
+
+    it('keeps listed sites that share a name: each is its own site', async () => {
+        installSheetRouter({
+            FACILIT: [facilityRow('F1', 'B1')],
+            OUTSIDE_HOUSE: [outsideHouseholdRow('Old Market', 'B2', 'Inactive', { HCM_ADMIN_CONSOLE_OUTSIDE_HOUSEHOLD_CLIENT_REFERENCE_ID: 'CRID-A' }),
+                outsideHouseholdRow('Old Market', 'B2', 'Active', { HCM_ADMIN_CONSOLE_OUTSIDE_HOUSEHOLD_CLIENT_REFERENCE_ID: 'CRID-B' })],
+        });
+        const topics = collectAllTopics();
+        await processCampaignFacilitiesFromExcelData(tn, 'fs-1', localizationMap, campaignDetails);
+        expect(savedSites(topics).map((d: any) => d.uniqueIdentifier)).toEqual(['CRID-A', 'CRID-B']);
+    });
+});

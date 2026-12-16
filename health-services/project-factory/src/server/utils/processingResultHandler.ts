@@ -1133,13 +1133,15 @@ export async function processCampaignFacilitiesFromExcelData(
         // Keys of the new rows sent for saving, so facility creation can wait until all of them are saved.
         const newFacilityKeys = new Set<string>();
 
+        const facilityNameOwners = await collectFacilityNameOwners(tenantId, campaignId, fileStoreId, facilitySheetName);
         const facilityRowTotal = await forEachSheetDataPage(
             tenantId,
             campaignId,
             fileStoreId,
             facilitySheetName,
             getSheetFetchPageSize(),
-            (rows) => processFacilityDataAndMappings(campaignNumber, tenantId, rows, existingFacilityMap, facilityBoundaryMappings, newFacilityKeys)
+            (rows) => processFacilityDataAndMappings(campaignNumber, tenantId, keepOneFacilityRowPerName(rows, facilityNameOwners),
+                existingFacilityMap, facilityBoundaryMappings, newFacilityKeys)
         );
         const facilityMappingCount = facilityBoundaryMappings.length;
 
@@ -1157,14 +1159,20 @@ export async function processCampaignFacilitiesFromExcelData(
         } else {
             logger.info(`Searching ${outsideHouseholdSheetName} sheet data...`);
         }
-        const outsideHouseholdRowTotal = (outsideHouseholdDropped || outsideHouseholdNotSelected) ? 0 : await forEachSheetDataPage(
+        const outsideHouseholdRead = !outsideHouseholdDropped && !outsideHouseholdNotSelected;
+        const outsideHouseholdSiteOwners = outsideHouseholdRead
+            ? await collectOutsideHouseholdSiteOwners(tenantId, campaignId, fileStoreId, outsideHouseholdSheetName)
+            : new Set<string>();
+        const repeatedNewInactiveSiteKeys = new Set<string>();
+        const outsideHouseholdRowTotal = !outsideHouseholdRead ? 0 : await forEachSheetDataPage(
             tenantId,
             campaignId,
             fileStoreId,
             outsideHouseholdSheetName,
             getSheetFetchPageSize(),
             (rows) => {
-                const facilityRows = convertOutsideHouseholdRowsToFacilityRows(rows, storedOutsideHouseholdNormalizedIndex);
+                const keptRows = skipRepeatedNewInactiveSites(rows, outsideHouseholdSiteOwners, repeatedNewInactiveSiteKeys);
+                const facilityRows = convertOutsideHouseholdRowsToFacilityRows(keptRows, storedOutsideHouseholdNormalizedIndex);
                 facilityRows.forEach((r) => outsideHouseholdKeysThisUpload.add(r.rowjson[OUTSIDE_HOUSEHOLD_CLIENT_REFERENCE_ID_KEY] as string));
                 return processFacilityDataAndMappings(campaignNumber, tenantId, facilityRows, existingFacilityMap, facilityBoundaryMappings,
                     newFacilityKeys, outsideHouseholdWorkerChanges);
@@ -1382,6 +1390,103 @@ export function convertOutsideHouseholdRowsToFacilityRows(
     });
 
     return facilityRows;
+}
+
+type SheetDataRecord = { rowjson?: Record<string, unknown>; rowJson?: Record<string, unknown> };
+
+const FACILITY_SHEET_NAME_KEY = 'HCM_ADMIN_CONSOLE_FACILITY_NAME';
+const FACILITY_SHEET_CODE_KEY = 'HCM_ADMIN_CONSOLE_FACILITY_CODE';
+const FACILITY_SHEET_USAGE_KEY = 'HCM_ADMIN_CONSOLE_FACILITY_USAGE';
+
+function sheetRowOf(record: SheetDataRecord): Record<string, unknown> {
+    return record.rowjson || record.rowJson || {};
+}
+
+/** Facility names of the Facilities sheet held by an Active row, and by a listed row (one with a facility code). */
+export interface FacilityNameOwners {
+    active: Set<string>;
+    listed: Set<string>;
+    taken: Set<string>;
+}
+
+async function collectFacilityNameOwners(tenantId: TenantId, campaignId: string, fileStoreId: string,
+    sheetName: string): Promise<FacilityNameOwners> {
+    const owners: FacilityNameOwners = { active: new Set(), listed: new Set(), taken: new Set() };
+    await forEachSheetDataPage(tenantId, campaignId, fileStoreId, sheetName, getSheetFetchPageSize(), (rows) => {
+        rows.forEach((record: SheetDataRecord) => {
+            const row = sheetRowOf(record);
+            const name = row[FACILITY_SHEET_NAME_KEY];
+            if (!name) return;
+            if (row[FACILITY_SHEET_USAGE_KEY] === usageColumnStatus.active) owners.active.add(String(name));
+            if (row[FACILITY_SHEET_CODE_KEY]) owners.listed.add(String(name));
+        });
+    });
+    return owners;
+}
+
+/**
+ * Facility rows are saved keyed by name, so one row is kept per name, across pages: the Active one, else a listed
+ * one, else the first. The upload lets Inactive rows share a name; saving two of them would clash on that key.
+ */
+export function keepOneFacilityRowPerName(rows: SheetDataRecord[], owners: FacilityNameOwners): SheetDataRecord[] {
+    const kept = rows.filter((record) => {
+        const row = sheetRowOf(record);
+        if (!row[FACILITY_SHEET_NAME_KEY]) return true;
+        const name = String(row[FACILITY_SHEET_NAME_KEY]);
+        const isActive = row[FACILITY_SHEET_USAGE_KEY] === usageColumnStatus.active;
+        if (owners.taken.has(name) || (!isActive && owners.active.has(name))
+            || (!isActive && !row[FACILITY_SHEET_CODE_KEY] && owners.listed.has(name))) {
+            return false;
+        }
+        owners.taken.add(name);
+        return true;
+    });
+    if (kept.length < rows.length) {
+        logger.info(`Skipped ${rows.length - kept.length} facility row(s) whose name another row of the sheet keeps`);
+    }
+    return kept;
+}
+
+function outsideHouseholdRowKey(row: Record<string, unknown>): string {
+    return outsideHouseholdMatchKey(row[OUTSIDE_HOUSEHOLD_TYPE_KEY], row[OUTSIDE_HOUSEHOLD_CATEGORY_KEY],
+        row[OUTSIDE_HOUSEHOLD_BOUNDARY_CODE_KEY], row[OUTSIDE_HOUSEHOLD_NAME_KEY]);
+}
+
+function isNewInactiveSite(row: Record<string, unknown>): boolean {
+    return !String(row[OUTSIDE_HOUSEHOLD_CLIENT_REFERENCE_ID_KEY] ?? '').trim()
+        && row[OUTSIDE_HOUSEHOLD_USAGE_KEY] !== usageColumnStatus.active;
+}
+
+/** Match keys of the Outside Household sheet's listed rows (with a clientReferenceId) and Active rows. */
+async function collectOutsideHouseholdSiteOwners(tenantId: TenantId, campaignId: string, fileStoreId: string,
+    sheetName: string): Promise<Set<string>> {
+    const owners = new Set<string>();
+    await forEachSheetDataPage(tenantId, campaignId, fileStoreId, sheetName, getSheetFetchPageSize(), (rows) => {
+        rows.forEach((record: SheetDataRecord) => {
+            const row = sheetRowOf(record);
+            if (row[OUTSIDE_HOUSEHOLD_NAME_KEY] && !isNewInactiveSite(row)) owners.add(outsideHouseholdRowKey(row));
+        });
+    });
+    return owners;
+}
+
+/**
+ * A new Inactive site row that repeats a listed or Active row, or an earlier new Inactive row, is not used by the
+ * campaign; creating it would add a second site of the same type, category, boundary and name, so it is skipped.
+ */
+export function skipRepeatedNewInactiveSites(rows: SheetDataRecord[], owners: Set<string>, taken: Set<string>): SheetDataRecord[] {
+    const kept = rows.filter((record) => {
+        const row = sheetRowOf(record);
+        if (!row[OUTSIDE_HOUSEHOLD_NAME_KEY] || !isNewInactiveSite(row)) return true;
+        const key = outsideHouseholdRowKey(row);
+        if (owners.has(key) || taken.has(key)) return false;
+        taken.add(key);
+        return true;
+    });
+    if (kept.length < rows.length) {
+        logger.info(`Skipped ${rows.length - kept.length} new Inactive site row(s) that repeat another site row`);
+    }
+    return kept;
 }
 
 /**

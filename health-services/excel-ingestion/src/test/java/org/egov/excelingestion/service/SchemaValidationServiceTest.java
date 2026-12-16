@@ -152,6 +152,53 @@ class SchemaValidationServiceTest {
             "Uniqueness must still flag a new row colliding with an immutable value");
     }
 
+    @Test
+    void facilityUniqueness_onlyActiveRowsCount() {
+        // Two registry facilities with one name are both pre-filled as Inactive: that must not fail the upload
+        Map<String, Object> uniqueNameProp = new HashMap<>();
+        uniqueNameProp.put("name", ProcessingConstants.FACILITY_NAME_COLUMN_KEY);
+        uniqueNameProp.put("isUnique", true);
+        Map<String, Object> facilitySchema = new HashMap<>();
+        facilitySchema.put("stringProperties", Arrays.asList(uniqueNameProp));
+        String name = ProcessingConstants.FACILITY_NAME_COLUMN_KEY;
+        String usage = ProcessingConstants.FACILITY_USAGE_COLUMN_KEY;
+
+        List<Map<String, Object>> data = Arrays.asList(
+            createRowData(name, "PHC A", usage, "Inactive", "__actualRowNumber__", 3),
+            createRowData(name, "PHC A", usage, "Inactive", "__actualRowNumber__", 4),
+            createRowData(name, "PHC B", usage, "Active", "__actualRowNumber__", 5),
+            createRowData(name, "PHC B", usage, "Inactive", "__actualRowNumber__", 6),
+            createRowData(name, "PHC C", usage, "Active", "__actualRowNumber__", 7),
+            createRowData(name, "PHC C ", usage, "Active", "__actualRowNumber__", 8),
+            createRowData(name, "PHC D", usage, null, "__actualRowNumber__", 9),
+            createRowData(name, "PHC D", usage, "Active", "__actualRowNumber__", 10));
+
+        List<ValidationError> errors = schemaValidationService.validateDataWithPreFetchedSchema(
+            data, "HCM_ADMIN_CONSOLE_FACILITIES_LIST", facilitySchema, localizationMap);
+
+        // Only the two Active rows sharing "PHC C" (spaces around the name ignored) are errors
+        assertEquals(List.of(7, 8), errors.stream().map(ValidationError::getRowNumber).sorted().toList(), errors.toString());
+    }
+
+    @Test
+    void uniqueness_otherSheetsStillCountEveryRow() {
+        // A sheet without the facility usage column (e.g. users) keeps checking every row
+        Map<String, Object> uniqueNameProp = new HashMap<>();
+        uniqueNameProp.put("name", "UserName");
+        uniqueNameProp.put("isUnique", true);
+        Map<String, Object> userSchema = new HashMap<>();
+        userSchema.put("stringProperties", Arrays.asList(uniqueNameProp));
+
+        List<Map<String, Object>> data = Arrays.asList(
+            createRowData("UserName", "user1", "HCM_ADMIN_CONSOLE_USER_USAGE", "Inactive", "__actualRowNumber__", 3),
+            createRowData("UserName", "user1", "HCM_ADMIN_CONSOLE_USER_USAGE", "Inactive", "__actualRowNumber__", 4));
+
+        List<ValidationError> errors = schemaValidationService.validateDataWithPreFetchedSchema(
+            data, "HCM_ADMIN_CONSOLE_USERS_LIST", userSchema, localizationMap);
+
+        assertEquals(2, errors.size(), errors.toString());
+    }
+
     // ==================== REQUIRED FIELD VALIDATION TESTS ====================
 
     @Test

@@ -746,7 +746,16 @@ public class SchemaValidationService {
     }
     
     /**
-     * Validates uniqueness constraints across all rows
+     * A Facilities List row that is not Active: the campaign does not use it, so it may share a name with another row
+     * (two registry facilities with one name are both pre-filled as Inactive). Only that sheet has the usage column.
+     */
+    private static boolean isInactiveFacilityRow(Map<String, Object> rowData) {
+        return rowData.containsKey(ProcessingConstants.FACILITY_USAGE_COLUMN_KEY)
+                && !ValidationConstants.USAGE_ACTIVE.equals(rowData.get(ProcessingConstants.FACILITY_USAGE_COLUMN_KEY));
+    }
+
+    /**
+     * Validates uniqueness constraints across all rows; on the Facilities List only Active rows count
      */
     private List<ValidationError> validateUniquenessConstraints(List<Map<String, Object>> sheetData,
                                                                String sheetName,
@@ -773,8 +782,8 @@ public class SchemaValidationService {
             // Collect all values for this field
             for (int rowIndex = 0; rowIndex < sheetData.size(); rowIndex++) {
                 Map<String, Object> rowData = sheetData.get(rowIndex);
-                if (rowData == null) {
-                    continue; // Skip null rows
+                if (rowData == null || isInactiveFacilityRow(rowData)) {
+                    continue; // Skip null rows and Inactive facilities
                 }
                 Object value = rowData.get(fieldName);
                 
