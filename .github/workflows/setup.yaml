@@ -1,0 +1,244 @@
+# Provision / maintain Code Build from DIGIT-DevOps (caller workflow + Trivy gate).
+#   mode: full  — scaffold / upgrade the Code Build workflow.
+#   mode: sync  — ONLY refresh the Code Build dropdowns (service + branch lists).
+# Committed straight to the default branch via a GitHub App token. Needs repo
+# secrets BUILD_APP_CLIENT_ID + BUILD_APP_PRIVATE_KEY (GitHub App with
+# Contents:write + Workflows:write, installed on this repo, and on
+# the default-branch ruleset bypass list so it can push directly).
+# Docs: https://github.com/egovernments/DIGIT-DevOps/blob/master/docs/workflows/setup.md
+name: Build — Setup
+run-name: Build — Setup · ${{ inputs.mode }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "full = provision/upgrade everything; sync = only refresh the dropdowns"
+        type: choice
+        options:
+          - full
+          - sync
+        default: full
+      profile:
+        description: "Which layers to scaffold (full mode). build-only = just the build CI; delivery = build + Helm/Kargo/Argo (added incrementally)"
+        type: choice
+        options:
+          - build-only
+          - delivery
+        default: build-only
+      sync_branch:
+        description: "Sync from Branch — pull a branch's new services into the dropdown (sync mode); leave on default for a normal refresh"
+        type: choice
+        default: master
+        options:
+          - master
+          - develop
+          - HCMPRE-4812-facility-name-validation
+          - airflow-godeep
+          - security/report-blob-sas
+          - security/add-blob-report-sas
+          - customize-2.1/project-factory-prod-bulkmapping
+          - gh-pages
+          - airflow-analysis
+          - customize-2.1-worker-registry-bankaccnum-length-01
+          - customize-2.1-worker-registry-bankaccnum-length
+          - master-ekfrazo-bankaccnum-02
+          - master-ekfrazo-bankaccnum-01
+          - master-ekfrazo-1-bankaccountnum-fix
+          - master-ekfrazo-1-bankAccountNum-fix
+          - HCMPRE-2493-spring-boot-4
+          - HCMPRE-2493-analytics-raw-response-transform-6574c7a
+          - test-library-publish
+          - ci/library-publish-reusable
+          - sierra-pgr-services
+          - master-ekfrazo-1
+          - sierra-stock
+          - chore/remove-legacy-build-workflows
+          - master-product-2.2.1
+          - refactor/pgr-search-criteria-scoping
+          - gabon-scan-codes-arrays
+          - onboard-code-build-ekfrazo
+          - ci/publish-library-dry-run
+          - ci/publish-library-version-step
+          - harden-query-parameter-binding
+          - customize-2.1-transformer-mh
+          - gabon_roles_joined_changes
+          - master-data-encryption
+          - HCMPRE-0000-trivy-scan-master
+          - HCMPRE-0000-trivy-dashboard-publish
+          - HCMPRE-0000-trivy-dashboard-appbypass
+          - analytics-stack-dags
+          - customize-2.1-transformer-mh-gabon
+          - sierra-stock-assigned-facility
+          - facility-search-limit-fix-assigned-facility
+          - airflow-central-dev
+          - customize-nigeria-go-deep-2-project-assigned-facility
+          - onboard-reusable-build
+          - chad-smc-syncissue-temp-fix
+          - kavi-egov-patch-2
+          - HCMPRE-2431-migration-local-setup
+          - hcm-migration-local-setup
+          - resolve-conflit-about-the-codeowner
+          - master-product-2.2
+          - HCMPRE-codeowners
+          - HCMPRE-2371-pr-2389-review-fixes
+          - master-product-pii
+          - customize-2.2-project
+          - customize-2.2-base
+          - HCMPRE-2371-name-regex-clone-delivery-rules
+          - master-ekfrazo
+          - customize-2.2-worker-registry
+          - customize-2.2-stock
+          - customize-2.2-referralmanagement
+          - customize-2.2-push
+          - customize-2.2-product
+          - customize-2.2-individual
+          - customize-2.2-hrms
+          - customize-2.2-health-notification-service
+          - customize-2.2-household
+          - customize-2.2-models
+          - HCMPRE-2397-oh-campaign-types-test
+          - master-ekfrazo-unified-template-nodownload-issue
+          - gabon-manualcodes-prefix
+          - customize-2.1-individual-sierra
+          - HCMPRE-2371-outside-household-post
+          - chad-bednet-pgr-boundary-fix
+          - nigeria-go-deep-push-notification-batch
+          - localization-config-changes
+          - localization-config
+          - nigeria-go-deep-push-notification-1
+          - filebased-downsync-final-1
+          - customize-2.1-project-1
+          - airflow-taraba-enhancements
+          - HCMPRE-1437-nigeria-go-deep-push-notification-batch-7d2ba39
+          - HCMPRE-1437-master-d673cfa
+          - HCMPRE-1437-master-c5dff1d
+          - HCMPRE-1437-master-b91815e
+          - HCMPRE-1437-master-620d748
+          - HCMPRE-1437-master-1ffeec1
+          - HCMPRE-1437-health-notification-service-cache-ca7303e
+          - HCMPRE-1437-customize-2-1-product
+          - HCMPRE-1437-customize-2-0-worker-registry
+          - HCMPRE-1437-beneficiary-igden-tenant-specific
+          - HCMPRE-1437-analytics-raw-response-transform-5f98d99
+          - HCMPRE-1437-master-7f8a6b8
+          - HCMPRE-1437-master-7ce35df
+          - HCMPRE-1437-master-aa57e79
+          - HCMPRE-9999-trivy-scan-fix-2
+          - HCMPRE-9999-trivy-scan-fix
+          - summaryreportodwnloadfeature-ekfrazo
+          - transformer-task-age-gender-height-fix
+          - nigeria-go-deep-2-stock
+          - HCMPRE-1437-nigeria-go-deep-push-notification-batch
+          - HCMPRE-1437-health-notification-service-cache
+          - HCMPRE-1437-analytics-raw-response-transform
+          - HCMPRE-1437-master
+          - request-validation
+          - rawtobronze-processor
+          - master-product-2.2-excel-error-msg
+          - downysnc-file-upgrade-nigeria
+          - filebased-downsync-final
+          - customize-2.0-worker-registry-request-validation
+          - customize-2.1-product-request-validation
+          - master-7f8a6b8-request-validation
+          - taraba-project-teamcode-changes
+          - auth-proxy-user-fail-fix-dockerfileChange
+          - taraba-teamlinkage-ind-updatefix-teamcode
+          - master-product-2.2-missing-boundary-validation
+          - customize-2.1-transformer-mh-fix
+          - transformer-attendance-register-search-user
+          - master-dynamic-boundary
+          - HCMPRE-4496-ErrorMsg
+          - master-product-2.2-clone-user-issue
+          - feature/trivy-security-scan
+          - HCMPRE-9999-trivy-security-scan
+          - HCMPRE-4491
+          - HCMPRE-4506-readme
+          - local-transformer-fix
+          - hcm-table-update
+          - analytics-raw-response-transform
+          - hcm-service-table-primary
+          - master-data-mismatch-backward-compatible
+          - worker-area-change-excel-pf
+          - worker-area-dashboard
+          - worker-area-transformer
+          - chad-polio-admin-console-changes
+          - analytics-raw-response-transform-commodity-dashboard
+          - customize-2.1-individual
+          - HDDF-5226
+          - master-excel-pf-fix
+          - master-perf-data-mismatch
+          - excel-pf
+          - chad-removed-notnull
+          - togo-service-request
+          - feature/excel-ingestion-dynamic-target-columns
+          - transformer-final-2.1
+          - multihierarchy-error-catch
+          - pgr-hierarchy-modification-inbox-search
+          - customize-2.1-product
+          - master-pf-fix
+          - health-notification-service-cache
+          - customize-2.1-household
+          - customize-2.1-stock
+          - customize-2.1-worker-registry
+          - customize-2.1-referralmanagement
+          - customize-2.1-project
+          - customize-2.1-health-notification-service
+          - customize-2.1-hrms
+          - master-boundary-validation
+          - spice-beckn-on-nigeria
+          - master-bulk-user-create-update-coderabbit-fix
+          - master-bulk-user-create-update-copy
+          - customize-2.0-individual
+          - togo-transformer-changes
+          - master-boundary-mngmnt
+          - taraba-teamlinkage-ind-updatefix
+          - master-bulk-user
+          - master-perf-temp
+          - feature/maven-build-caching
+          - household-graalvm-native
+          - beneficiary-idgen-central-instance-mdms
+          - test-benid
+          - HDDF-5226-chad
+          - togo-downsync-fix
+          - HDDF-5226-ERROR-CATCH
+          - togo-stock-waybill-fix
+          - HDD-5226-HCM-v2.1
+          - master-perf-status-check
+          - master-perf-project-factory-consistency-fixes
+          - summaryreportodwnloadfeature
+          - bulk-project-mapping-create
+          - airflow-analysis-localization
+          - nigeria-go-deep-2-staff-mapping-merge
+          - master-perf-excel
+          - pr-2086
+          - master-nigeria-finalpull-validator-unbundle
+          - beneficiary-igden-tenant-specific
+          - project-factory-saga
+          - add-mdms-pagination-in-airflow-dag
+          - bm-fix
+          - payment-backupdate
+          - HDDF-5226-DEMO-TRANSFORMER
+          - HCMPRE-2023-RestTemplate-KafkaCorrelationId
+          - HDDF-5226-ERROR-PATCH-TRANSFORMER
+          - household-java-25-upgrade
+          - airflow-analysis-stock-report
+          - master-nigeria-finalpull
+          - analytics-es8-auth
+          - master-impel-dump
+          - HDDF-1277
+          - empty-task-downsync
+          - airflow-taraba
+          - hcm-migration
+          - bauchi-transformer-fixes
+jobs:
+  setup:
+    uses: egovernments/DIGIT-DevOps/.github/workflows/reusable-setup.yaml@reusable-build-v1
+    with:
+      mode: ${{ inputs.mode }}
+      profile: ${{ inputs.profile }}
+      sync_branch: ${{ inputs.sync_branch }}
+      # Repo var BUILD_RUNNER runs Setup on a self-hosted runner too; default GitHub-hosted.
+      runs_on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    secrets:
+      APP_CLIENT_ID: ${{ secrets.BUILD_APP_CLIENT_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.BUILD_APP_PRIVATE_KEY }}

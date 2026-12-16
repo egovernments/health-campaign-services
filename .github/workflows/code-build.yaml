@@ -1,0 +1,418 @@
+# Code Build — provisioned by DIGIT-DevOps reusable-setup; do not edit the
+# branch / service option lists by hand — "Build — Setup" (sync mode) keeps them
+# current (service list from build-config.yml, branch list from live branches).
+# This workflow lives only on the default branch; pick the branch to build with
+# "Build from Branch" (leave GitHub's "Use workflow from" on the default branch).
+# Delegates the build (+ Trivy) to the central engine in DIGIT-DevOps.
+name: Build — Code
+run-name: Build — Code · ${{ (inputs.all_services && 'all services') || inputs.service }} (${{ inputs.build_branch }})
+on:
+  workflow_dispatch:
+    inputs:
+      build_branch:
+        description: "Build from Branch — pick the branch whose code is built"
+        required: true
+        type: choice
+        default: master
+        options:
+          - master
+          - develop
+          - HCMPRE-4812-facility-name-validation
+          - airflow-godeep
+          - security/report-blob-sas
+          - security/add-blob-report-sas
+          - customize-2.1/project-factory-prod-bulkmapping
+          - gh-pages
+          - airflow-analysis
+          - customize-2.1-worker-registry-bankaccnum-length-01
+          - customize-2.1-worker-registry-bankaccnum-length
+          - master-ekfrazo-bankaccnum-02
+          - master-ekfrazo-bankaccnum-01
+          - master-ekfrazo-1-bankaccountnum-fix
+          - master-ekfrazo-1-bankAccountNum-fix
+          - HCMPRE-2493-spring-boot-4
+          - HCMPRE-2493-analytics-raw-response-transform-6574c7a
+          - test-library-publish
+          - ci/library-publish-reusable
+          - sierra-pgr-services
+          - master-ekfrazo-1
+          - sierra-stock
+          - chore/remove-legacy-build-workflows
+          - master-product-2.2.1
+          - refactor/pgr-search-criteria-scoping
+          - gabon-scan-codes-arrays
+          - onboard-code-build-ekfrazo
+          - ci/publish-library-dry-run
+          - ci/publish-library-version-step
+          - harden-query-parameter-binding
+          - customize-2.1-transformer-mh
+          - gabon_roles_joined_changes
+          - master-data-encryption
+          - HCMPRE-0000-trivy-scan-master
+          - HCMPRE-0000-trivy-dashboard-publish
+          - HCMPRE-0000-trivy-dashboard-appbypass
+          - analytics-stack-dags
+          - customize-2.1-transformer-mh-gabon
+          - sierra-stock-assigned-facility
+          - facility-search-limit-fix-assigned-facility
+          - airflow-central-dev
+          - customize-nigeria-go-deep-2-project-assigned-facility
+          - onboard-reusable-build
+          - chad-smc-syncissue-temp-fix
+          - kavi-egov-patch-2
+          - HCMPRE-2431-migration-local-setup
+          - hcm-migration-local-setup
+          - resolve-conflit-about-the-codeowner
+          - master-product-2.2
+          - HCMPRE-codeowners
+          - HCMPRE-2371-pr-2389-review-fixes
+          - master-product-pii
+          - customize-2.2-project
+          - customize-2.2-base
+          - HCMPRE-2371-name-regex-clone-delivery-rules
+          - master-ekfrazo
+          - customize-2.2-worker-registry
+          - customize-2.2-stock
+          - customize-2.2-referralmanagement
+          - customize-2.2-push
+          - customize-2.2-product
+          - customize-2.2-individual
+          - customize-2.2-hrms
+          - customize-2.2-health-notification-service
+          - customize-2.2-household
+          - customize-2.2-models
+          - HCMPRE-2397-oh-campaign-types-test
+          - master-ekfrazo-unified-template-nodownload-issue
+          - gabon-manualcodes-prefix
+          - customize-2.1-individual-sierra
+          - HCMPRE-2371-outside-household-post
+          - chad-bednet-pgr-boundary-fix
+          - nigeria-go-deep-push-notification-batch
+          - localization-config-changes
+          - localization-config
+          - nigeria-go-deep-push-notification-1
+          - filebased-downsync-final-1
+          - customize-2.1-project-1
+          - airflow-taraba-enhancements
+          - HCMPRE-1437-nigeria-go-deep-push-notification-batch-7d2ba39
+          - HCMPRE-1437-master-d673cfa
+          - HCMPRE-1437-master-c5dff1d
+          - HCMPRE-1437-master-b91815e
+          - HCMPRE-1437-master-620d748
+          - HCMPRE-1437-master-1ffeec1
+          - HCMPRE-1437-health-notification-service-cache-ca7303e
+          - HCMPRE-1437-customize-2-1-product
+          - HCMPRE-1437-customize-2-0-worker-registry
+          - HCMPRE-1437-beneficiary-igden-tenant-specific
+          - HCMPRE-1437-analytics-raw-response-transform-5f98d99
+          - HCMPRE-1437-master-7f8a6b8
+          - HCMPRE-1437-master-7ce35df
+          - HCMPRE-1437-master-aa57e79
+          - HCMPRE-9999-trivy-scan-fix-2
+          - HCMPRE-9999-trivy-scan-fix
+          - summaryreportodwnloadfeature-ekfrazo
+          - transformer-task-age-gender-height-fix
+          - nigeria-go-deep-2-stock
+          - HCMPRE-1437-nigeria-go-deep-push-notification-batch
+          - HCMPRE-1437-health-notification-service-cache
+          - HCMPRE-1437-analytics-raw-response-transform
+          - HCMPRE-1437-master
+          - request-validation
+          - rawtobronze-processor
+          - master-product-2.2-excel-error-msg
+          - downysnc-file-upgrade-nigeria
+          - filebased-downsync-final
+          - customize-2.0-worker-registry-request-validation
+          - customize-2.1-product-request-validation
+          - master-7f8a6b8-request-validation
+          - taraba-project-teamcode-changes
+          - auth-proxy-user-fail-fix-dockerfileChange
+          - taraba-teamlinkage-ind-updatefix-teamcode
+          - master-product-2.2-missing-boundary-validation
+          - customize-2.1-transformer-mh-fix
+          - transformer-attendance-register-search-user
+          - master-dynamic-boundary
+          - HCMPRE-4496-ErrorMsg
+          - master-product-2.2-clone-user-issue
+          - feature/trivy-security-scan
+          - HCMPRE-9999-trivy-security-scan
+          - HCMPRE-4491
+          - HCMPRE-4506-readme
+          - local-transformer-fix
+          - hcm-table-update
+          - analytics-raw-response-transform
+          - hcm-service-table-primary
+          - master-data-mismatch-backward-compatible
+          - worker-area-change-excel-pf
+          - worker-area-dashboard
+          - worker-area-transformer
+          - chad-polio-admin-console-changes
+          - analytics-raw-response-transform-commodity-dashboard
+          - customize-2.1-individual
+          - HDDF-5226
+          - master-excel-pf-fix
+          - master-perf-data-mismatch
+          - excel-pf
+          - chad-removed-notnull
+          - togo-service-request
+          - feature/excel-ingestion-dynamic-target-columns
+          - transformer-final-2.1
+          - multihierarchy-error-catch
+          - pgr-hierarchy-modification-inbox-search
+          - customize-2.1-product
+          - master-pf-fix
+          - health-notification-service-cache
+          - customize-2.1-household
+          - customize-2.1-stock
+          - customize-2.1-worker-registry
+          - customize-2.1-referralmanagement
+          - customize-2.1-project
+          - customize-2.1-health-notification-service
+          - customize-2.1-hrms
+          - master-boundary-validation
+          - spice-beckn-on-nigeria
+          - master-bulk-user-create-update-coderabbit-fix
+          - master-bulk-user-create-update-copy
+          - customize-2.0-individual
+          - togo-transformer-changes
+          - master-boundary-mngmnt
+          - taraba-teamlinkage-ind-updatefix
+          - master-bulk-user
+          - master-perf-temp
+          - feature/maven-build-caching
+          - household-graalvm-native
+          - beneficiary-idgen-central-instance-mdms
+          - test-benid
+          - HDDF-5226-chad
+          - togo-downsync-fix
+          - HDDF-5226-ERROR-CATCH
+          - togo-stock-waybill-fix
+          - HDD-5226-HCM-v2.1
+          - master-perf-status-check
+          - master-perf-project-factory-consistency-fixes
+          - summaryreportodwnloadfeature
+          - bulk-project-mapping-create
+          - airflow-analysis-localization
+          - nigeria-go-deep-2-staff-mapping-merge
+          - master-perf-excel
+          - pr-2086
+          - master-nigeria-finalpull-validator-unbundle
+          - beneficiary-igden-tenant-specific
+          - project-factory-saga
+          - add-mdms-pagination-in-airflow-dag
+          - bm-fix
+          - payment-backupdate
+          - HDDF-5226-DEMO-TRANSFORMER
+          - HCMPRE-2023-RestTemplate-KafkaCorrelationId
+          - HDDF-5226-ERROR-PATCH-TRANSFORMER
+          - household-java-25-upgrade
+          - airflow-analysis-stock-report
+          - master-nigeria-finalpull
+          - analytics-es8-auth
+          - master-impel-dump
+          - HDDF-1277
+          - empty-task-downsync
+          - airflow-taraba
+          - hcm-migration
+          - bauchi-transformer-fixes
+      all_services:
+        description: "Build ALL services from build-config.yml (ignores the Service pick)"
+        required: false
+        type: boolean
+        default: false
+      service:
+        description: "Service image to build (from build-config.yml) — ignored when All services is on"
+        required: false
+        type: choice
+        options:
+          - airflow-trigger-service
+          - attendance
+          - auth-proxy
+          - beneficiary-idgen
+          - boundary-management
+          - census-service
+          - dashboard-analytics
+          - egov-hrms
+          - egov-notification-mail
+          - egov-notification-push
+          - egov-survey-services
+          - error-handler
+          - excel-ingestion
+          - facility
+          - fhir-supplychain-transformer
+          - fhiradapter
+          - geopode-adapter
+          - health-attendance
+          - health-hrms
+          - health-individual
+          - health-notification-service
+          - health-pgr-services
+          - health-project
+          - health-service-request
+          - health-services-common
+          - health-services-models
+          - household
+          - inbox
+          - individual
+          - microplan-ui
+          - pgr-services
+          - plan-service
+          - product
+          - project
+          - project-factory
+          - referralmanagement
+          - resource-generator
+          - service-request
+          - stock
+          - transformer
+          - user-otp
+          - workbench-ui
+          - worker-registry
+  # Auto-build on merge: only the services whose paths changed (see the resolve job).
+  push:
+    branches: [develop, master]
+jobs:
+  # Resolve the build matrix: every service when all_services is on, else the one
+  # picked. Read from the branch being built so new services need no re-sync.
+  resolve:
+    name: Resolve services
+    # Repo switch DELIVERY_MODE: automatic = auto build+deliver on push; build = auto build+scan
+    # on push but NEVER deliver (deliver gate below stays automatic-only); manual/unset = a merge
+    # does nothing (dispatch builds by hand). Dispatch always runs regardless.
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.DELIVERY_MODE == 'automatic' || vars.DELIVERY_MODE == 'build' }}
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    outputs:
+      services: ${{ steps.list.outputs.services }}
+      image_tag: ${{ steps.list.outputs.image_tag }}
+    steps:
+      - name: Checkout build branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.build_branch || github.ref_name }}
+      - name: Install yq
+        run: |
+          VERSION="v4.54.1"
+          sudo curl -fsSL "https://github.com/mikefarah/yq/releases/download/${VERSION}/yq_linux_amd64" -o /usr/local/bin/yq
+          sudo chmod +x /usr/local/bin/yq
+      - name: Build the service matrix
+        id: list
+        env:
+          ALL: ${{ inputs.all_services }}
+          SERVICE: ${{ inputs.service }}
+          CONFIG: build/build-config.yml
+          BRANCH: ${{ inputs.build_branch || github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "push" ]; then
+            test -f "$CONFIG" || { echo "::error::$CONFIG not found on $BRANCH"; exit 1; }
+            # Changed files in this push; on a first push (no before) fall back to HEAD~1.
+            if printf '%s' "$BEFORE" | grep -qE '^0+$' || [ -z "$BEFORE" ]; then
+              CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+            else
+              CHANGED=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename' 2>/dev/null || true)
+            fi
+            SVC=""
+            while read -r IMG WD; do
+              { [ -n "$IMG" ] && [ -n "$WD" ]; } || continue
+              case "$IMG" in *-db) continue;; esac
+              if printf '%s\n' "$CHANGED" | grep -q "^$WD/"; then SVC="$SVC$IMG"$'\n'; fi
+            done < <(yq eval '.config[].build[] | .["image-name"] + " " + .["work-dir"]' "$CONFIG" 2>/dev/null)
+            SVC=$(printf '%s' "$SVC" | grep -v '^$' | grep -vxF placeholder | sort -u)
+            if [ -z "$SVC" ]; then
+              echo "No service paths changed on $BRANCH; nothing to build or deliver."
+              echo "services=[]" >> "$GITHUB_OUTPUT"
+              echo "image_tag=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          elif [ "$ALL" = "true" ]; then
+            test -f "$CONFIG" || { echo "::error::$CONFIG not found on $BRANCH"; exit 1; }
+            SVC=$(yq eval '.config[].build[]."image-name"' "$CONFIG" | grep -vE -- '-db$' | grep -vxF placeholder | sort -u)
+            [ -n "$SVC" ] || { echo "::error::no services found in $CONFIG"; exit 1; }
+          else
+            SVC="$SERVICE"
+            { [ -n "$SVC" ] && [ "$SVC" != "placeholder" ]; } || { echo "::error::pick a service, or turn on All services"; exit 1; }
+          fi
+          JSON=$(printf '%s\n' "$SVC" | grep -v '^$' | jq -R . | jq -cs .)
+          echo "services=$JSON" >> "$GITHUB_OUTPUT"
+          # The tag the build uses: <branch>-<short-sha> (same for every service this commit).
+          echo "image_tag=${BRANCH##*/}-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Will build: $JSON"
+  # One engine call per service, run in parallel (fail-fast:false so a blocked or
+  # failed service doesn't cancel the rest). The Trivy gate blocks CRITICALs;
+  # findings go to the job summary and the security dashboard ingest.
+  build:
+    name: Build
+    needs: resolve
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.resolve.outputs.services) }}
+    uses: egovernments/DIGIT-DevOps/.github/workflows/reusable-build.yaml@reusable-build-v1
+    with:
+      service: ${{ matrix.service }}
+      build_branch: ${{ inputs.build_branch }}
+      # Repo var BUILD_RUNNER overrides the runner (e.g. a self-hosted label); default GitHub-hosted.
+      runs_on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+      enable_trivy: true
+      scan_branches: ${{ vars.TRIVY_SCAN_BRANCHES }}
+    secrets:
+      DOCKER_USERNAME: ${{ vars.DOCKER_USERNAME }}
+      DOCKER_ACCESS_TOKEN: ${{ secrets.DOCKER_ACCESS_TOKEN }}
+      # Streams each code/image scan (findings + score + gate) to the central security
+      # dashboard. Org-level secret; ingest is skipped when it is unset.
+      dashboard_ingest_token: ${{ secrets.DASHBOARD_INGEST_TOKEN }}
+      # Container-scoped (create+write) SAS for the private security-reports blob
+      # store (durable source of record). Per-repo secret; upload skipped when unset.
+      SECURITY_REPORTS_WRITE_SAS: ${{ secrets.SECURITY_REPORTS_WRITE_SAS }}
+  # Deliver: on a develop/master build, promote each built service to its env's Kargo
+  # stage. No-op unless KARGO_STAGES is set. Auto-promotes to DEV (unified-dev).
+  deliver:
+    name: Deliver to Kargo (DEV)
+    needs: [resolve, build]
+    if: ${{ needs.build.result == 'success' && vars.DELIVERY_MODE == 'automatic' && vars.KARGO_STAGES != '' && contains(fromJSON('["develop","master"]'), inputs.build_branch || github.ref_name) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.resolve.outputs.services) }}
+    uses: egovernments/DIGIT-DevOps/.github/workflows/reusable-deliver.yaml@reusable-build-v1
+    with:
+      service: ${{ matrix.service }}
+      image_tag: ${{ needs.resolve.outputs.image_tag }}
+      environment: DEV
+      runs_on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+      kargo_url: ${{ vars.KARGO_URL }}
+      kargo_stages: ${{ vars.KARGO_STAGES }}
+    secrets: inherit
+  # All-services: roll up the overall outcome into the run summary.
+  publish:
+    name: Build summary (all services)
+    needs: [resolve, build]
+    if: ${{ always() && inputs.all_services }}
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+    steps:
+      - name: Roll-up
+        env:
+          RESULT: ${{ needs.build.result }}
+          SERVICES: ${{ needs.resolve.outputs.services }}
+          BRANCH: ${{ inputs.build_branch }}
+        run: |
+          set -euo pipefail
+          COUNT=$(printf '%s' "$SERVICES" | jq 'length' 2>/dev/null || echo "?")
+          {
+            echo "### Build — Code · all services"
+            echo ""
+            echo "- Branch: \`$BRANCH\`"
+            echo "- Services dispatched: **$COUNT** (built in parallel)"
+            echo "- Matrix result: **$RESULT** — each service is a separate job above; a red leg means that service's build or Trivy gate failed, the others still ran."
+            echo "- Per-service scan findings: each build job's summary and the security dashboard (security.digit.org)."
+          } >> "$GITHUB_STEP_SUMMARY"
