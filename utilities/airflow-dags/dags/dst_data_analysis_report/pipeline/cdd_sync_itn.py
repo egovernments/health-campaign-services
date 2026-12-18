@@ -285,9 +285,9 @@ def _fetch_cdd_roster(cfg):
                 "username": src.get("syncedUserName", ""),
                 # chad keys first, Nigeria (state/lga) second — same first-match
                 # fallback rule as the facility label below and analyze_itn.py.
-                "province": bh.get("province") or bh.get("state") or "",
+                "province": bh.get("province") or bh.get("state") or bh.get("county") or "",
                 "district": bh.get("district") or bh.get("lga") or "",
-                "facility": (bh.get("sppSfd") or bh.get("distributionHub")
+                "facility": (bh.get("sppSfd") or bh.get("healthFacility") or bh.get("distributionHub")
                              or bh.get("lga") or bh.get("district") or ""),
                 "records": b["doc_count"],
                 "distinct_days": int(b["distinct_days"]["value"]),
