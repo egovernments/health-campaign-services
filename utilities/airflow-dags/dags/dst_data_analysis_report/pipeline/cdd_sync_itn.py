@@ -63,10 +63,26 @@ DEFAULT_CDD_ROLE = "DISTRIBUTOR"
 CDD_ROLE = DEFAULT_CDD_ROLE           # kept for importers; runs use cdd_role(cfg)
 
 
+# Tenants whose CDD roles are fixed in code. Liberia has two field teams that
+# both sync: REGISTRAR_DISTRIBUTOR (hands out nets) and REGISTRAR (registers
+# households). Used when the sheet cell cdd_role is blank.
+TENANT_CDD_ROLES = {"liberia": "REGISTRAR_DISTRIBUTOR,REGISTRAR"}
+
+
 def cdd_role(cfg=None):
-    return (str((cfg or {}).get("cdd_role") or "").strip().upper()
+    cfg = cfg or {}
+    return (str(cfg.get("cdd_role") or "").strip().upper()
+            or TENANT_CDD_ROLES.get(str(cfg.get("tenant") or "").strip().lower(), "")
             or os.getenv("CDD_ROLE_ITN", "").strip().upper()
             or DEFAULT_CDD_ROLE)
+
+
+def _role_filter(cfg=None):
+    """ES filter for the CDD role(s). cdd_role may list several roles,
+    comma-separated (Liberia: REGISTRAR_DISTRIBUTOR,REGISTRAR); a single
+    role gives the same results as before."""
+    roles = [r.strip() for r in cdd_role(cfg).split(",") if r.strip()]
+    return {"terms": {"Data.role.keyword": roles or [DEFAULT_CDD_ROLE]}}
 
 
 # Per-day Y/N matrix width cap (SMC template on a months-long campaign). The most
@@ -103,7 +119,7 @@ def _distinct_cdds_synced(cfg, date_str=None):
     Returns (count, doc_count) — doc_count included since it's a distinct signal
     from distinct-user count (many sync docs can belong to the same user/day).
     """
-    filters = [_campaign_filter(cfg), {"term": {"Data.role.keyword": cdd_role(cfg)}}]
+    filters = [_campaign_filter(cfg), _role_filter(cfg)]
     if date_str:
         filters.append({"term": {"Data.taskDates": date_str}})
 
@@ -144,7 +160,7 @@ def _count_synced_by_cutoff(cfg, cutoff_hour, cutoff_min=0):
 
     filters = [
         _campaign_filter(cfg),
-        {"term": {"Data.role.keyword": cdd_role(cfg)}},
+        _role_filter(cfg),
         {"term": {"Data.taskDates": today}},
         {"range": {"Data.createdTime": {"lte": cutoff_ms}}},
     ]
@@ -182,7 +198,7 @@ def _get_synced_keys_by_cutoff(cfg, cutoff_hour, cutoff_min=0):
 
     filters = [
         _campaign_filter(cfg),
-        {"term": {"Data.role.keyword": cdd_role(cfg)}},
+        _role_filter(cfg),
         {"term": {"Data.taskDates": today}},
         {"range": {"Data.createdTime": {"lte": cutoff_ms}}},
     ]
@@ -233,7 +249,7 @@ def _fetch_cdd_roster(cfg):
     (province/district/facility) — confirmed present on chad's sync docs this
     session (sample doc carried province=OUADDAI, district=ADRE, sppSfd=CS KATARFA).
     """
-    filters = [_campaign_filter(cfg), {"term": {"Data.role.keyword": cdd_role(cfg)}}]
+    filters = [_campaign_filter(cfg), _role_filter(cfg)]
     rows = {}
     after = None
     while True:

@@ -2212,9 +2212,32 @@ def _collect_itn(cfg):
     return _collect_itn_scanner(cfg, v1)
 
 
+# Liberia's app records bednet codes and roles under different names from
+# Chad's: codes as additionalDetails.manualScans / qrScans (numeric counts per
+# delivery), distributors as REGISTRAR_DISTRIBUTOR, registrars as REGISTRAR.
+# Its DISPATCHED records with reason RETURNED are returns sent back up the
+# chain, not wastage. Every other tenant keeps the Chad names below.
+_ITN_TENANT_FIELDS = {
+    "liberia": {"manual": "manualScans", "scanned": "qrScans",
+                "distributor": "REGISTRAR_DISTRIBUTOR", "registrar": "REGISTRAR",
+                "returns_not_wasted": True},
+}
+_ITN_DEFAULT_FIELDS = {"manual": "manualCodes", "scanned": "codesScanned",
+                       "distributor": "DISTRIBUTOR", "registrar": "DISTRIBUTOR_REGISTRAR",
+                       "returns_not_wasted": False}
+
+
+def _itn_fields(cfg):
+    tenant = str((cfg or {}).get("tenant") or "").strip().lower()
+    return _ITN_TENANT_FIELDS.get(tenant, _ITN_DEFAULT_FIELDS)
+
+
 def _collect_itn_scanner(cfg, v1):
     """SCANNER ITN model (Chad): bales, scans, codes, eventType/reason stock."""
     levels = _boundary_levels(cfg, probe_index=v1)
+    f = _itn_fields(cfg)
+    wasted_not = ([{"term": {"Data.reason.keyword": "RETURNED"}}]
+                  if f["returns_not_wasted"] else [])
 
     stock_leaf = {
         "bales_quantity":    {"sum": {"field": f"{_ADDL}.balesQuantity"}},
@@ -2234,7 +2257,8 @@ def _collect_itn_scanner(cfg, v1):
             "aggs": {"total": {"sum": {"field": "Data.physicalCount"}}}},
         "stock_wasted": {"filter": {"bool": {"must": [
             {"term": {"Data.eventType.keyword": "DISPATCHED"}},
-            {"exists": {"field": "Data.reason"}}]}},
+            {"exists": {"field": "Data.reason"}}],
+            "must_not": wasted_not}},
             "aggs": {"total": {"sum": {"field": "Data.physicalCount"}}}},
     }
     stock_res = _search(cfg, v1, {
@@ -2242,13 +2266,13 @@ def _collect_itn_scanner(cfg, v1):
         "aggs": _nested_boundary_aggs(levels, stock_leaf)}, "ITN stock")
 
     dist_leaf = {
-        "distributor": {"filter": {"term": {"Data.role.keyword": "DISTRIBUTOR"}},
+        "distributor": {"filter": {"term": {"Data.role.keyword": f["distributor"]}},
                         "aggs": {"total": {"sum": {"field": "Data.quantity"}}}},
         "registrar": {"filter": {"term": {
-            "Data.role.keyword": "DISTRIBUTOR_REGISTRAR"}},
+            "Data.role.keyword": f["registrar"]}},
             "aggs": {"total": {"sum": {"field": "Data.quantity"}}}},
-        "manual_codes":  {"sum": {"field": f"{_ADDL}.manualCodes"}},
-        "codes_scanned": {"sum": {"field": f"{_ADDL}.codesScanned"}},
+        "manual_codes":  {"sum": {"field": f"{_ADDL}.{f['manual']}"}},
+        "codes_scanned": {"sum": {"field": f"{_ADDL}.{f['scanned']}"}},
         "dup_codes":   _dup_metric(["manualCodesList", "codesScannedList"]),
         "dup_manual":  _dup_metric(["manualCodesList"]),
         "dup_scanned": _dup_metric(["codesScannedList"]),

@@ -9,8 +9,9 @@ readers change here; the data, the queries and the column order do not.
 
 Resolution, first match wins (same pattern as cdd_role / itn_scanner):
   1. sheet / MDMS column  area_label, region_label        (per campaign)
-  2. DST_AREA_LABEL, DST_REGION_LABEL (dst_config env)     (per deployment)
-  3. DEFAULT_AREA_LABEL "LGA", DEFAULT_REGION_LABEL "Province"
+  2. TENANT_LABELS below (fixed in code per tenant, e.g. Liberia)
+  3. DST_AREA_LABEL, DST_REGION_LABEL (dst_config env)     (per deployment)
+  4. DEFAULT_AREA_LABEL "LGA", DEFAULT_REGION_LABEL "Province"
      (the wording every report used before this setting existed)
 """
 import os
@@ -25,9 +26,17 @@ LEGACY_ALL_TAB = "ALL LGAS"
 
 _SHEET_BAD_CHARS = re.compile(r"[\[\]:*?/\\]")
 
+# Tenants whose level names are fixed in code (step 2 above).
+TENANT_LABELS = {
+    "liberia": {"area_label": "District", "region_label": "County"},
+}
+
 
 def _pick(cfg, key, env_key, default):
-    return (str((cfg or {}).get(key) or "").strip()
+    cfg = cfg or {}
+    tenant = str(cfg.get("tenant") or "").strip().lower()
+    return (str(cfg.get(key) or "").strip()
+            or TENANT_LABELS.get(tenant, {}).get(key, "")
             or os.getenv(env_key, "").strip()
             or default)
 

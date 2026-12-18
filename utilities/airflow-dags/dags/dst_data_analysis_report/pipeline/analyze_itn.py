@@ -145,6 +145,12 @@ def _date_filter(cfg):
     return {"range": {f"Data.{date_field}": {"gte": cfg["GTE"], "lte": cfg["LTE"]}}}
 
 
+# (manual, scanned) bednet-code count fields per tenant. Liberia's app records
+# them as additionalDetails.manualScans / qrScans; every other tenant uses
+# Chad's manualCodes / codesScanned.
+_CODE_FIELDS = {"liberia": ("manualScans", "qrScans")}
+
+
 def _fetch_facility_rows(cfg):
     """
     Scroll-based (NOT a pure ES aggregation) — required for two reasons proven this
@@ -179,12 +185,16 @@ def _fetch_facility_rows(cfg):
     dup_events     = []   # one dict per record — see _classify_duplicates
     event_errors   = 0
     date_field     = cfg.get("task_date_field", "taskDates")
+    code_fields    = _CODE_FIELDS.get(str(cfg.get("tenant") or "").strip().lower(),
+                                      ("manualCodes", "codesScanned"))
 
     _source = [
         "Data.boundaryHierarchy", "Data.boundaryHierarchyCode", "Data.householdId",
         "Data.quantity", "Data.memberCount", "Data.latitude", "Data.longitude",
         "Data.deliveryComments", "Data.additionalDetails.manualCodes",
         "Data.additionalDetails.codesScanned",
+        # Liberia's names for the same two counts (see _CODE_FIELDS)
+        "Data.additionalDetails.manualScans", "Data.additionalDetails.qrScans",
     ]
     if collect_events:
         # Acting-user, record-date and household-identity fields, fetched only
@@ -278,11 +288,11 @@ def _fetch_facility_rows(cfg):
                 except Exception:
                     event_errors += 1
             try:
-                manual = int(float(add.get("manualCodes") or 0))
+                manual = int(float(add.get(code_fields[0]) or 0))
             except (ValueError, TypeError):
                 manual = 0
             try:
-                scanned = int(float(add.get("codesScanned") or 0))
+                scanned = int(float(add.get(code_fields[1]) or 0))
             except (ValueError, TypeError):
                 scanned = 0
 
