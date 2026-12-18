@@ -91,6 +91,8 @@ from dst_data_analysis_report.pipeline.analyze import (_map_household_ids_to_hea
                              _fetch_individual_names,
                              _degrade_run, TARGETS_ZERO)
 from dst_data_analysis_report.pipeline.core.es import scroll_batches
+from dst_data_analysis_report.pipeline.area_labels import (
+    area_label, region_label, all_tab_name)
 from dst_data_analysis_report.pipeline.core.excel import (
     BANNER_FILL, FLAG_COLOR, HDR_FILL, TOTAL_FILL, WHITE_FILL, style_cell,
 )
@@ -895,12 +897,19 @@ _FACILITY_BASE_HEADERS = [
 ]
 
 
-def lga_headers(codes_on):
-    return _LGA_BASE_HEADERS + (_CODE_HEADERS if codes_on else []) + _DUP_HEADERS
+def _labelled(headers, cfg):
+    """Swap the Province/LGA header words for this campaign's names
+    (pipeline/area_labels.py). Column order is unchanged."""
+    swap = {"Province": region_label(cfg), "LGA": area_label(cfg)}
+    return [swap.get(h, h) for h in headers]
 
 
-def facility_headers(codes_on):
-    return _FACILITY_BASE_HEADERS + (_CODE_HEADERS if codes_on else []) + _DUP_HEADERS
+def lga_headers(codes_on, cfg=None):
+    return _labelled(_LGA_BASE_HEADERS, cfg) + (_CODE_HEADERS if codes_on else []) + _DUP_HEADERS
+
+
+def facility_headers(codes_on, cfg=None):
+    return _labelled(_FACILITY_BASE_HEADERS, cfg) + (_CODE_HEADERS if codes_on else []) + _DUP_HEADERS
 
 
 # Module-level layouts for readers that only need the column ORDER of the
@@ -989,9 +998,9 @@ def _totals_row(rows):
     }
 
 
-def _write_tab(ws, rows, banner_text, codes_on=False):
+def _write_tab(ws, rows, banner_text, codes_on=False, cfg=None):
     dup_on = _dup_measured(rows)
-    all_hdrs = lga_headers(codes_on)
+    all_hdrs = lga_headers(codes_on, cfg)
     hdrs = all_hdrs if dup_on else all_hdrs[:len(all_hdrs) - len(_DUP_HEADERS)]
     ncols = len(hdrs)
     last_col = get_column_letter(ncols)
@@ -1040,9 +1049,9 @@ def _write_tab(ws, rows, banner_text, codes_on=False):
         ws.column_dimensions[get_column_letter(ci)].width = 14
 
 
-def _write_facility_tab(ws, rows, banner_text, codes_on=False):
+def _write_facility_tab(ws, rows, banner_text, codes_on=False, cfg=None):
     dup_on = _dup_measured(rows)
-    all_hdrs = facility_headers(codes_on)
+    all_hdrs = facility_headers(codes_on, cfg)
     hdrs = (all_hdrs if dup_on
             else all_hdrs[:len(all_hdrs) - len(_DUP_HEADERS)])
     ncols = len(hdrs)
@@ -1121,7 +1130,7 @@ def _split_dup_detail_by_type(detail_rows):
     return by_type
 
 
-def _write_dup_detail_tab(ws, detail_rows, fac_meta, banner_text, uname_map=None):
+def _write_dup_detail_tab(ws, detail_rows, fac_meta, banner_text, uname_map=None, cfg=None):
     """
     One DUP sheet for one duplicate type (the sheet name IS the type — see
     _DUP_SHEET_NAME): one row per household with that kind of repeat, all its
@@ -1165,7 +1174,7 @@ def _write_dup_detail_tab(ws, detail_rows, fac_meta, banner_text, uname_map=None
     banner.alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 20
 
-    for ci, h in enumerate(_DUP_DETAIL_HEADERS, 1):
+    for ci, h in enumerate(_labelled(_DUP_DETAIL_HEADERS, cfg), 1):
         cell = ws.cell(row=2, column=ci, value=h)
         style_cell(cell, fill=HDR_FILL, bold=True, align="center", color="FFFFFF")
 
@@ -1324,16 +1333,16 @@ def run(cfg):
     wb = Workbook()
     wb.remove(wb.active)
 
-    ws_all = wb.create_sheet("ALL LGAS")
-    _write_tab(ws_all, rows, banner_text, codes_on)
+    ws_all = wb.create_sheet(all_tab_name(cfg))
+    _write_tab(ws_all, rows, banner_text, codes_on, cfg)
 
     for band in BANDS:
         band_rows = [r for r in rows if r["status"] == band]
         ws = wb.create_sheet(band)
-        _write_tab(ws, band_rows, banner_text, codes_on)
+        _write_tab(ws, band_rows, banner_text, codes_on, cfg)
 
     ws_fac = wb.create_sheet("FACILITY DETAIL")
-    _write_facility_tab(ws_fac, fac_rows, banner_text, codes_on)
+    _write_facility_tab(ws_fac, fac_rows, banner_text, codes_on, cfg)
 
     # Household-level duplicate trace — one sheet per type (severity order),
     # each written only when it has rows (an empty tab would imply "checked,
@@ -1348,7 +1357,7 @@ def run(cfg):
             for t in _DUP_SHEET_ORDER:
                 if by_type.get(t):
                     ws_dup = wb.create_sheet(_DUP_SHEET_NAME[t])
-                    _write_dup_detail_tab(ws_dup, by_type[t], fac_meta, banner_text, dup_unames)
+                    _write_dup_detail_tab(ws_dup, by_type[t], fac_meta, banner_text, dup_unames, cfg)
         except Exception as e:
             log.warning(f"[analyze_itn] DUP sheets failed (non-fatal — legacy tabs kept): {e}")
             for t in _DUP_SHEET_ORDER:
