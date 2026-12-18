@@ -2214,16 +2214,19 @@ def _collect_itn(cfg):
 
 # Liberia's app records bednet codes and roles under different names from
 # Chad's: codes as additionalDetails.manualScans / qrScans (numeric counts per
-# delivery), distributors as REGISTRAR_DISTRIBUTOR, registrars as REGISTRAR.
+# delivery). Its nets are handed out by DISTRIBUTOR (double-phase districts)
+# and the combined REGISTRAR_DISTRIBUTOR (single-phase districts); REGISTRAR
+# (double-phase registration) hands out none.
 # Its DISPATCHED records with reason RETURNED are returns sent back up the
 # chain, not wastage. Every other tenant keeps the Chad names below.
 _ITN_TENANT_FIELDS = {
     "liberia": {"manual": "manualScans", "scanned": "qrScans",
-                "distributor": "REGISTRAR_DISTRIBUTOR", "registrar": "REGISTRAR",
+                "distributor": ["REGISTRAR_DISTRIBUTOR", "DISTRIBUTOR"],
+                "registrar": ["REGISTRAR"],
                 "returns_not_wasted": True},
 }
 _ITN_DEFAULT_FIELDS = {"manual": "manualCodes", "scanned": "codesScanned",
-                       "distributor": "DISTRIBUTOR", "registrar": "DISTRIBUTOR_REGISTRAR",
+                       "distributor": ["DISTRIBUTOR"], "registrar": ["DISTRIBUTOR_REGISTRAR"],
                        "returns_not_wasted": False}
 
 
@@ -2266,9 +2269,9 @@ def _collect_itn_scanner(cfg, v1):
         "aggs": _nested_boundary_aggs(levels, stock_leaf)}, "ITN stock")
 
     dist_leaf = {
-        "distributor": {"filter": {"term": {"Data.role.keyword": f["distributor"]}},
+        "distributor": {"filter": {"terms": {"Data.role.keyword": f["distributor"]}},
                         "aggs": {"total": {"sum": {"field": "Data.quantity"}}}},
-        "registrar": {"filter": {"term": {
+        "registrar": {"filter": {"terms": {
             "Data.role.keyword": f["registrar"]}},
             "aggs": {"total": {"sum": {"field": "Data.quantity"}}}},
         "manual_codes":  {"sum": {"field": f"{_ADDL}.{f['manual']}"}},

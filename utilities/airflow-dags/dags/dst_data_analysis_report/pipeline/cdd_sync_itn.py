@@ -63,10 +63,11 @@ DEFAULT_CDD_ROLE = "DISTRIBUTOR"
 CDD_ROLE = DEFAULT_CDD_ROLE           # kept for importers; runs use cdd_role(cfg)
 
 
-# Tenants whose CDD roles are fixed in code. Liberia has two field teams that
-# both sync: REGISTRAR_DISTRIBUTOR (hands out nets) and REGISTRAR (registers
-# households). Used when the sheet cell cdd_role is blank.
-TENANT_CDD_ROLES = {"liberia": "REGISTRAR_DISTRIBUTOR,REGISTRAR"}
+# Tenants whose CDD roles are fixed in code. Liberia has three kinds of field
+# user: REGISTRAR and DISTRIBUTOR in double-phase districts (register first,
+# distribute later), and the combined REGISTRAR_DISTRIBUTOR in single-phase
+# districts. Used when the sheet cell cdd_role is blank.
+TENANT_CDD_ROLES = {"liberia": "REGISTRAR_DISTRIBUTOR,DISTRIBUTOR,REGISTRAR"}
 
 
 def cdd_role(cfg=None):
@@ -79,7 +80,7 @@ def cdd_role(cfg=None):
 
 def _role_filter(cfg=None):
     """ES filter for the CDD role(s). cdd_role may list several roles,
-    comma-separated (Liberia: REGISTRAR_DISTRIBUTOR,REGISTRAR); a single
+    comma-separated (Liberia: REGISTRAR_DISTRIBUTOR,DISTRIBUTOR,REGISTRAR); a single
     role gives the same results as before."""
     roles = [r.strip() for r in cdd_role(cfg).split(",") if r.strip()]
     return {"terms": {"Data.role.keyword": roles or [DEFAULT_CDD_ROLE]}}
