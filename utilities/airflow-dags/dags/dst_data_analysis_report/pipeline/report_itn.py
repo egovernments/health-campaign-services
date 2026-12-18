@@ -29,6 +29,8 @@ from docx.shared import Pt, Cm, Inches, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 from dst_data_analysis_report.pipeline.core.llm import generate_narrative
+from dst_data_analysis_report.pipeline.area_labels import (
+    area_label, region_label, plural, find_all_tab)
 from dst_data_analysis_report.pipeline.core.word import (
     ALT_FILL, FONT, GREY_RGB, STATUS_COLOR, TITLE_RGB,
     add_heading, add_hyperlink, add_para, cov_band, dat, hdr, set_cell_bg,
@@ -47,10 +49,11 @@ def _load_perf_itn(path):
     tab (facility-grain, no target/coverage/status — none exists at that grain).
     """
     wb = openpyxl.load_workbook(path, read_only=True)
-    if "ALL LGAS" not in wb.sheetnames:
+    tab = find_all_tab(wb.sheetnames)
+    if not tab:
         wb.close()
-        raise FileNotFoundError(f"'ALL LGAS' tab missing in {path} — analyze_itn.py may have failed")
-    ws = wb["ALL LGAS"]
+        raise FileNotFoundError(f"'ALL <area>' tab missing in {path} — analyze_itn.py may have failed")
+    ws = wb[tab]
     # Header row (row 2 — row 1 is the banner). The first 18 columns are
     # position-stable across every file generation; the bednet-code block
     # (flag-gated in analyze_itn, may be ABSENT) and the duplicate-matrix block
@@ -359,7 +362,7 @@ def _load_all_days_perf_itn(cfg, elapsed_day):
             continue
         try:
             wb = openpyxl.load_workbook(path, read_only=True)
-            ws = wb["ALL LGAS"]
+            ws = wb[find_all_tab(wb.sheetnames) or "ALL LGAS"]
             rows_raw = [
                 r for r in ws.iter_rows(min_row=3, values_only=True)
                 if r[2] and str(r[2]).strip() not in ("", "GRAND TOTAL")
@@ -544,11 +547,11 @@ def _conclusion_prompt(cfg, g, hh_cov, pop_cov, net_cov, lga_d, roster_ever_sync
         f"Household Coverage:{hh_cov} Population Coverage:{pop_cov} ITN Coverage:{net_cov}\n"
         f"Households Visited:{g['hh_visited']:,}/{g['hh_target']:,}  "
         f"Nets Distributed:{g['nets_distributed']:,}/{g['net_target']:,}\n"
-        f"BestLGA:{best_lga} WorstLGA:{worst_lga}\n"
+        f"Best{area_label(cfg)}:{best_lga} Worst{area_label(cfg)}:{worst_lga}\n"
         f"MissingHHHead:{g['missing_hh_head']:,} MissingGPS:{g['missing_gps']:,}\n"
         f"CDDSync:{sync_str}\n"
         "Write a 5-sentence formal conclusion covering: (1) overall ITN distribution coverage vs target "
-        "(2) best-performing LGA numbers (3) worst-performing LGA implication "
+        f"(2) best-performing {area_label(cfg)} numbers (3) worst-performing {area_label(cfg)} implication "
         "(4) data quality action needed (5) outlook for remaining distribution and CDD sync activity. Plain text only."
     )
 
@@ -618,12 +621,12 @@ def _issues_prompt(cfg, g, hh_cov, pop_cov, net_cov, lga_d, facilities, sync_lga
     return (
         f"{header}\n"
         f"HHCoverage:{hh_cov} PopCoverage:{pop_cov} ITNCoverage:{net_cov}\n"
-        f"WorstLGA:{worst_lga}\n"
+        f"Worst{area_label(cfg)}:{worst_lga}\n"
         f"LowActivity(<10 records):{len(low_act)} "
         f"MissingHHHead:{g['missing_hh_head']:,} MissingGPS:{g['missing_gps']:,}\n"
         f"CDDSync:{sync_str}{by17}\n"
         'Return ONLY a JSON array of 3-5 issues, no markdown:\n'
-        '[{"observation":"...with numbers+LGA","status":"ACTIVE|RESOLVED","priority":"High|Moderate|Low",'
+        '[{"observation":"...with numbers+' + area_label(cfg) + '","status":"ACTIVE|RESOLVED","priority":"High|Moderate|Low",'
         '"notes":"actionable field instruction","data_type":"perf|sync"}]'
     )
 
@@ -662,8 +665,8 @@ def _generate_issues(cfg, g, hh_cov, pop_cov, net_cov, lga_d, facilities, sync_l
 
 # ── tables ─────────────────────────────────────────────────────────────────────
 
-def _perf_table(doc, lga_d):
-    header = ["LGA", "Facilities", "Target HH", "HH Visited", "HH Cov %",
+def _perf_table(doc, lga_d, cfg=None):
+    header = [area_label(cfg), "Facilities", "Target HH", "HH Visited", "HH Cov %",
               "Target ITN", "Nets Distributed", "ITN Cov %", "Status"]
     table  = doc.add_table(rows=1, cols=len(header))
     table.style = "Table Grid"
@@ -693,9 +696,9 @@ def _perf_table(doc, lga_d):
             p.alignment = WD_ALIGN_PARAGRAPH.LEFT if ci == 0 else WD_ALIGN_PARAGRAPH.CENTER
 
 
-def _dq_table_itn(doc, lga_d, codes_on=False):
+def _dq_table_itn(doc, lga_d, codes_on=False, cfg=None):
     """Per-LGA DQ breakdown — mirrors report.py's _dq_table (3.2 in SPAQ)."""
-    header = ["LGA", "Duplicates", "Missing HH Head", "Missing GPS"]
+    header = [area_label(cfg), "Duplicates", "Missing HH Head", "Missing GPS"]
     if codes_on:
         header += ["Manual Codes", "Missing Codes"]
     table  = doc.add_table(rows=1, cols=len(header))
@@ -713,7 +716,7 @@ def _dq_table_itn(doc, lga_d, codes_on=False):
 
 
 def _sync_section_itn(doc, sec_num, sync_lga_rows, sync_time_stats, sync_note,
-                       roster_ever_synced, roster_high, sync_link=""):
+                       roster_ever_synced, roster_high, sync_link="", cfg=None):
     """
     CDD Sync Activity — ITN's equivalent of SPAQ's Section 5. Same HIGH/MODERATE/
     LOW/NEVER SYNCED status model and column layout as cdd_sync.py's Section 5.1/
@@ -753,14 +756,14 @@ def _sync_section_itn(doc, sec_num, sync_lga_rows, sync_time_stats, sync_note,
         doc.add_paragraph()
 
     if sync_lga_rows:
-        add_heading(doc, f"{sec_num}.2  Sync Status by LGA", 5)
+        add_heading(doc, f"{sec_num}.2  Sync Status by {area_label(cfg)}", 5)
         note_p = add_para(doc, "", size=9, color=GREY_RGB)
         if sync_link:
             add_hyperlink(note_p, "Full CDD sync data ↗", sync_link)
         else:
             run_d = note_p.add_run("Full CDD sync data.")
             run_d.font.name = FONT; run_d.font.size = Pt(9); run_d.font.color.rgb = GREY_RGB
-        cols = ["#", "LGA", "Total CDDs", "HIGH", "MODERATE", "LOW", "NEVER SYNCED", "% Never Synced"]
+        cols = ["#", area_label(cfg), "Total CDDs", "HIGH", "MODERATE", "LOW", "NEVER SYNCED", "% Never Synced"]
         table = doc.add_table(rows=1, cols=len(cols))
         table.style = "Table Grid"
         for ci, h in enumerate(cols):
@@ -913,7 +916,7 @@ def _dup_matrix_section(doc, dm, lga_d, total_records, perf_link=""):
         run.font.name = FONT; run.font.size = Pt(8); run.font.color.rgb = GREY_RGB
 
 
-def _low_activity_facility_table(doc, facilities, perf_link=""):
+def _low_activity_facility_table(doc, facilities, perf_link="", cfg=None):
     """
     Low Activity Facilities — records < 10. ADAPTED from SPAQ/AZM's LOW-coverage-
     PLUS-Low-Activity table: a facility-level Target/Coverage % no longer exists
@@ -936,7 +939,7 @@ def _low_activity_facility_table(doc, facilities, perf_link=""):
     if not low_facs:
         add_para(doc, "No Low Activity facilities.")
         return
-    header = ["#", "Province", "LGA", "Health Facility", "Records", "Households Visited", "Nets Distributed"]
+    header = ["#", region_label(cfg), area_label(cfg), "Health Facility", "Records", "Households Visited", "Nets Distributed"]
     table  = doc.add_table(rows=1, cols=len(header))
     table.style = "Table Grid"
     for ci, h in enumerate(header):
@@ -1062,7 +1065,7 @@ def _build_doc(cfg, *, g, hh_cov, pop_cov, net_cov, lga_d, facilities,
     summary_line = (
         f"{period}  |  "
         f"Extract: {day_label}, {datetime.now().strftime('%H:%M')}  |  "
-        f"{len(lga_d)} LGAs  |  Coverage: {net_cov}"
+        f"{len(lga_d)} {plural(area_label(cfg))}  |  Coverage: {net_cov}"
     )
     grey_p = add_para(doc, summary_line, size=8, color=GREY_RGB)
     grey_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -1081,7 +1084,7 @@ def _build_doc(cfg, *, g, hh_cov, pop_cov, net_cov, lga_d, facilities,
         ("Activity",                        "LLIN Bed-Net Distribution"),
         ("Campaign Dates",                  f"{cfg['START_LABEL']} to {cfg['END_LABEL']}"),
         ("Data Extract Timestamp",          datetime.now().strftime("%Y-%m-%d %H:%M")),
-        ("LGAs Covered",                    f"{len(lga_d)}"),
+        (f"{plural(area_label(cfg))} Covered", f"{len(lga_d)}"),
     ]
 
     if cum:
@@ -1225,19 +1228,19 @@ def _build_doc(cfg, *, g, hh_cov, pop_cov, net_cov, lga_d, facilities,
                      f"= {g['net_target']:,} per day).",
                      size=9, color=GREY_RGB)
     sub = 1
-    add_heading(doc, f"{dist_sec}.{sub}  Performance by LGA", 5); sub += 1
-    _perf_table(doc, lga_d)
+    add_heading(doc, f"{dist_sec}.{sub}  Performance by {area_label(cfg)}", 5); sub += 1
+    _perf_table(doc, lga_d, cfg)
     doc.add_paragraph()
 
     if not partner:
-        add_heading(doc, f"{dist_sec}.{sub}  Data Quality by LGA", 5); sub += 1
-        _dq_table_itn(doc, lga_d, codes_on=_bednet_codes_enabled(cfg))
+        add_heading(doc, f"{dist_sec}.{sub}  Data Quality by {area_label(cfg)}", 5); sub += 1
+        _dq_table_itn(doc, lga_d, codes_on=_bednet_codes_enabled(cfg), cfg=cfg)
         doc.add_paragraph()
 
     add_heading(doc, f"{dist_sec}.{sub}  Low Activity Facilities", 5); sub += 1
     add_para(doc, "Facilities with fewer than 10 records. Sorted ascending — no facility-level "
-                   "target exists (targets are only available at LGA grain).", size=9, bold=True)
-    _low_activity_facility_table(doc, facilities, perf_link=perf_link)
+                   f"target exists (targets are only available at {area_label(cfg)} level).", size=9, bold=True)
+    _low_activity_facility_table(doc, facilities, perf_link=perf_link, cfg=cfg)
     doc.add_paragraph()
 
     # Non-Administration Analysis (SPAQ/AZM's equivalent section) intentionally
@@ -1275,7 +1278,7 @@ def _build_doc(cfg, *, g, hh_cov, pop_cov, net_cov, lga_d, facilities,
     # CDD Sync Activity — ITN's equivalent of SPAQ's Section 5
     add_heading(doc, f"{sec}.  CDD Sync Activity", 4)
     _sync_section_itn(doc, sec, sync_lga_rows, sync_time_stats, sync_note,
-                       roster_ever_synced, roster_high, sync_link=sync_link)
+                       roster_ever_synced, roster_high, sync_link=sync_link, cfg=cfg)
     doc.add_paragraph()
     sec += 1
 

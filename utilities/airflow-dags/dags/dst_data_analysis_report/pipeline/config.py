@@ -508,6 +508,11 @@ def build(row):
         # (ITN) from the dst_config Variable -> DISTRIBUTOR.
         "itn_scanner":           _tri_state(row.get("itn_scanner", "")),
         "cdd_role":              str(row.get("cdd_role", "")).strip().upper(),
+        # ITN report wording for the boundary levels it groups by (Liberia:
+        # District / County). Blank -> DST_AREA_LABEL / DST_REGION_LABEL from
+        # the dst_config Variable -> LGA / Province. Words only; see area_labels.py.
+        "area_label":            str(row.get("area_label", "")).strip(),
+        "region_label":          str(row.get("region_label", "")).strip(),
         "stock_date_field":      str(row.get("stock_date_field", "")).strip(),
         "stock_boundary_levels": str(row.get("stock_boundary_levels", "")).strip(),
 
