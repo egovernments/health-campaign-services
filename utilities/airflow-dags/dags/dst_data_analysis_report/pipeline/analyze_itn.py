@@ -233,15 +233,16 @@ def _fetch_facility_rows(cfg):
             bhc = doc.get("boundaryHierarchyCode") or {}
             # Boundary keys differ per deployment: chad uses province/district/
             # sppSfd; the NG ITN hierarchy uses state/lga (and has NO facility
-            # tier — country/state/lga/ward/distributionHub/community). Read
+            # tier — country/state/lga/ward/distributionHub/community); Liberia
+            # uses county/district/healthFacility (keys appended last). Read
             # either, and where no facility tier exists, aggregate at LGA
             # grain directly (fac == LGA) — the same grain the targets and
             # report tables use.
-            province = str(bh.get("province") or bh.get("state") or "").strip()
+            province = str(bh.get("province") or bh.get("state") or bh.get("county") or "").strip()
             lga      = str(bh.get("district") or bh.get("lga") or "").strip()
             lga_code = str(bhc.get("district") or bhc.get("lga") or "").strip()
-            fac_name = str(bh.get("sppSfd") or "").strip() or lga
-            fac_code = str(bhc.get("sppSfd") or "").strip() or lga_code
+            fac_name = str(bh.get("sppSfd") or bh.get("healthFacility") or "").strip() or lga
+            fac_code = str(bhc.get("sppSfd") or bhc.get("healthFacility") or "").strip() or lga_code
             if not fac_code:
                 continue
 
