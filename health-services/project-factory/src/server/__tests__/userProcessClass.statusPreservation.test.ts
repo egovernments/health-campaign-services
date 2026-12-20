@@ -11,6 +11,7 @@ jest.mock('../utils/sheetManageUtils', () => ({
 
 jest.mock('../utils/paymentValidationUtils', () => ({
     validatePaymentFields: jest.fn().mockResolvedValue(undefined),
+    getPaymentFieldRules: jest.fn().mockResolvedValue({}),
 }));
 
 jest.mock('../utils/campaignUtils', () => ({
