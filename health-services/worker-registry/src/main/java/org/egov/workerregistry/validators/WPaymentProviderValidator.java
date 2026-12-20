@@ -4,6 +4,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.egov.common.models.Error;
 import org.egov.common.validator.Validator;
 import org.egov.workerregistry.constants.WorkerRegistryConstants;
+import org.egov.workerregistry.service.PaymentFieldRuleService;
+import org.egov.workerregistry.service.PaymentFieldRuleService.PaymentFieldRules;
 import org.egov.workerregistry.web.models.Worker;
 import org.egov.workerregistry.web.models.WorkerBulkRequest;
 import org.springframework.core.annotation.Order;
@@ -14,7 +16,6 @@ import org.springframework.util.StringUtils;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 import static org.egov.common.utils.CommonUtils.notHavingErrors;
 import static org.egov.common.utils.CommonUtils.populateErrorDetails;
@@ -24,14 +25,19 @@ import static org.egov.common.utils.CommonUtils.populateErrorDetails;
 @Slf4j
 public class WPaymentProviderValidator implements Validator<WorkerBulkRequest, Worker> {
 
-    private static final Pattern ALPHANUMERIC = Pattern.compile("^[A-Za-z0-9]{1,35}$");
-    private static final Pattern NUMERIC_10 = Pattern.compile("^[0-9]{10}$");
-    private static final Pattern BANK_CODE = Pattern.compile("^$|^[0-9]{3}$|^[0-9]{9}$");
+    private final PaymentFieldRuleService paymentFieldRuleService;
+
+    public WPaymentProviderValidator(PaymentFieldRuleService paymentFieldRuleService) {
+        this.paymentFieldRuleService = paymentFieldRuleService;
+    }
 
     @Override
     public Map<Worker, List<Error>> validate(WorkerBulkRequest request) {
         Map<Worker, List<Error>> errorDetailsMap = new HashMap<>();
         if (CollectionUtils.isEmpty(request.getWorkers())) return errorDetailsMap;
+
+        // One rule lookup per tenant per request; a bulk request normally carries a single tenant.
+        Map<String, PaymentFieldRules> rulesByTenant = new HashMap<>();
 
         request.getWorkers().stream()
                 .filter(notHavingErrors())
@@ -40,7 +46,10 @@ public class WPaymentProviderValidator implements Validator<WorkerBulkRequest, W
                     if (!StringUtils.hasText(provider)) return;
 
                     if (WorkerRegistryConstants.PAYMENT_PROVIDER_BANK.equals(provider)) {
-                        validateBankFields(worker, errorDetailsMap);
+                        String tenantId = worker.getTenantId() != null ? worker.getTenantId() : "";
+                        PaymentFieldRules rules = rulesByTenant.computeIfAbsent(tenantId,
+                                t -> paymentFieldRuleService.getRules(t, request.getRequestInfo()));
+                        validateBankFields(worker, rules, errorDetailsMap);
                     } else if (WorkerRegistryConstants.PAYMENT_PROVIDER_MTN.equals(provider)) {
                         validateMtnFields(worker, errorDetailsMap);
                     }
@@ -49,7 +58,7 @@ public class WPaymentProviderValidator implements Validator<WorkerBulkRequest, W
         return errorDetailsMap;
     }
 
-    private void validateBankFields(Worker worker, Map<Worker, List<Error>> errorDetailsMap) {
+    private void validateBankFields(Worker worker, PaymentFieldRules rules, Map<Worker, List<Error>> errorDetailsMap) {
         if (!StringUtils.hasText(worker.getPayeeName())) {
             addError(worker, WorkerRegistryConstants.MISSING_PAYEE_NAME,
                     "Payee Name is required for Bank payment provider", errorDetailsMap);
@@ -57,21 +66,21 @@ public class WPaymentProviderValidator implements Validator<WorkerBulkRequest, W
         if (!StringUtils.hasText(worker.getBeneficiaryCode())) {
             addError(worker, WorkerRegistryConstants.MISSING_BENEFICIARY_CODE,
                     "Beneficiary Code is required for Bank payment provider", errorDetailsMap);
-        } else if (!ALPHANUMERIC.matcher(worker.getBeneficiaryCode()).matches()) {
+        } else if (!rules.beneficiaryCode().matches(worker.getBeneficiaryCode())) {
             addError(worker, WorkerRegistryConstants.MISSING_BENEFICIARY_CODE,
-                    "Beneficiary Code must be alphanumeric and max 35 characters", errorDetailsMap);
+                    rules.beneficiaryCode().message(), errorDetailsMap);
         }
         if (!StringUtils.hasText(worker.getBankAccount())) {
             addError(worker, WorkerRegistryConstants.MISSING_BANK_ACCOUNT,
                     "Bank Account is required for Bank payment provider", errorDetailsMap);
-        } else if (!NUMERIC_10.matcher(worker.getBankAccount()).matches()) {
+        } else if (!rules.bankAccount().matches(worker.getBankAccount())) {
             addError(worker, WorkerRegistryConstants.INVALID_BANK_ACCOUNT,
-                    "Bank Account must be exactly 10 digits", errorDetailsMap);
+                    rules.bankAccount().message(), errorDetailsMap);
         }
         String bankCode = worker.getBankCode() != null ? worker.getBankCode() : "";
-        if (!BANK_CODE.matcher(bankCode).matches()) {
+        if (!rules.bankCode().matches(bankCode)) {
             addError(worker, WorkerRegistryConstants.INVALID_BANK_CODE,
-                    "Bank Code must be blank, 3 digits, or 9 digits", errorDetailsMap);
+                    rules.bankCode().message(), errorDetailsMap);
         }
     }
 

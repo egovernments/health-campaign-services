@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.0.1] - 2026-12-20
+
+### Changed
+- HCMPRE-4821: BANK worker formats for bank account, bank code and beneficiary code are read per tenant from MDMS `HCM-ADMIN-CONSOLE.schemas` / `user-microplan-ingestion` instead of being hardcoded. Error codes are unchanged; the error message comes from the MDMS `errorMessage`. If MDMS has no usable pattern, the previous built-in patterns apply. Required checks are unchanged.
+- New config: `egov.mdms.v2.search.endpoint` (default `egov-mdms-service/v2/_search`), `worker.payment.field.schema.code`, `worker.payment.field.schema.name`, `worker.payment.field.cache.ttl.seconds` (default 300).
+
 ## [1.0.0] - 2026-07-03
 
 ### Added

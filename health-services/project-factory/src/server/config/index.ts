@@ -108,6 +108,10 @@ const config = {
     searchBatchSize: process.env.WORKER_REGISTRY_SEARCH_BATCH_SIZE ? parseInt(process.env.WORKER_REGISTRY_SEARCH_BATCH_SIZE, 10) : 50,
 
     updateBatchSize: process.env.WORKER_REGISTRY_UPDATE_BATCH_SIZE ? parseInt(process.env.WORKER_REGISTRY_UPDATE_BATCH_SIZE, 10) : 100,
+
+    paymentFieldSchemaCode: process.env.WORKER_PAYMENT_FIELD_SCHEMA_CODE || "HCM-ADMIN-CONSOLE.schemas",
+
+    paymentFieldSchemaName: process.env.WORKER_PAYMENT_FIELD_SCHEMA_NAME || "user-microplan-ingestion",
   },
       // Mapping configuration
     mapping: {

@@ -89,3 +89,8 @@ All notable changes to this module will be documented in this file.
   8. `decrypt()` guards non-encrypted / undefined input (adopted users carry a plaintext username and no generated password) instead of crashing during credential-sheet generation.
   9. Skipped user-boundary mappings are revived to `toBeMapped` on retry once the user exists, so the user is actually assigned to the project.
   10. New / changed config keys: `BOUNDARY_SYNC_RETRY_DELAY_MS`, `USER_KAFKA_PRODUCE_WINDOW_SIZE`, `USER_KAFKA_PRODUCE_WINDOW_DELAY_MS`, `USER_HRMS_FALLBACK_CONCURRENCY`, `USER_HRMS_FALLBACK_MAX_RETRIES`, `USER_HRMS_FALLBACK_BACKOFF_MS`, `USER_HRMS_FALLBACK_WINDOW_DELAY_MS`, `USER_SEARCH_CONCURRENCY`; default `USER_KAFKA_CREATE_BATCH_SIZE` changed 30→20.
+
+## 1.0.3 - 2026-12-20
+#### Worker payment field formats from MDMS (HCMPRE-4821)
+  1. The payment-field check on user upload reads the bank account, bank code and beneficiary code patterns per tenant from MDMS `HCM-ADMIN-CONSOLE.schemas` / `user-microplan-ingestion` (Redis-cached) instead of hardcoded patterns. It still only logs warnings; worker-registry stays the hard gate.
+  2. New config: `WORKER_PAYMENT_FIELD_SCHEMA_CODE`, `WORKER_PAYMENT_FIELD_SCHEMA_NAME`.

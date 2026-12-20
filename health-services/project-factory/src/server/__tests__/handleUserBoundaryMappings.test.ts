@@ -34,6 +34,7 @@ jest.mock('../utils/sheetManageUtils', () => ({
 }));
 jest.mock('../utils/paymentValidationUtils', () => ({
     validatePaymentFields: jest.fn().mockReturnValue({ valid: true, errors: [] }),
+    getPaymentFieldRules: jest.fn().mockResolvedValue({}),
 }));
 jest.mock('../utils/campaignUtils', () => ({
     getLocalizedName: (k: string) => k,
