@@ -30,7 +30,7 @@ The record with the earliest registration stays. The other record is the duplica
 
 ## API
 
-Both calls need a `RequestInfo` with the user. The HCM gateway fills it. The user needs the role `DEDUPE_REVIEWER`. The user sees only links in the projects where HCM has them as staff, and below these projects.
+Both calls need a `RequestInfo` with the user. Add `?tenantId=<tenant>` to the address, because the gateway reads the tenant there. The HCM gateway fills it. The user needs the role `DEDUPE_REVIEWER`. The user sees only links in the projects where HCM has them as staff, and below these projects.
 
 `POST /dedupe/v1/link/_search`
 
@@ -69,9 +69,34 @@ To decide many links, send `linkIds` with 1 to 100 ids in place of `linkId`. A r
 
 1. Create a database, or use a schema of an existing one. The service creates the schema `dedupe` and the extension `fuzzystrmatch`.
 2. Set the properties in the table.
-3. Add the role `DEDUPE_REVIEWER` and the two API paths to the access control of HCM. Protect the path `/dedupe` with the gateway.
-4. Set `egov.downsync.changed.family.enabled=true` in `referralmanagement`, or use its matview flow. Without this, a moved dose can stay away from a phone that already has the family.
-5. Use a phone app that knows the field `mergedInto`. An older app shows the duplicate without doses.
+3. Give the Kubernetes service of dedupe the annotation `zuul/route-path: dedupe`. Restart the gateway, so that it finds the route.
+4. Add the records in `setup/access-control.json` to MDMS. Each key is a schema code. Replace `<tenant>`. If an action id is in use, take a free id in both lists.
+5. Add the messages in `setup/localization.json` with the localization service. Replace `<tenant>` and `<locale>`.
+6. Give the role `DEDUPE_REVIEWER` to the reviewers. Add each reviewer to the staff of the project of their area.
+7. Use a console build that has the module `health-dedupe`.
+8. Set `egov.downsync.changed.family.enabled=true` in `referralmanagement`, or use its matview flow. Without this, a moved dose can stay away from a phone that already has the family.
+9. Use a phone app that knows the field `mergedInto`. An older app shows the duplicate without doses.
+10. Change the dashboards. See the next section.
+
+### Dashboards
+
+A merge moves a dose and does not add one. The dose counts stay correct without a change.
+
+The member index has one entry for each registered child, also for a merged one. The transformer copies `mergedInto` into this index. Add an alias that leaves out the merged children:
+
+```
+POST _aliases
+{ "actions": [ { "add": {
+  "index": "household-member-index-v1", "alias": "household-member-active-v1",
+  "filter": { "bool": { "must_not": { "exists": { "field": "Data.additionalDetails.mergedInto" } } } }
+} } ] }
+```
+
+Then set `indexName` to the alias in each chart that counts children from the member index. The queries stay the same. Do this only if your transformer version writes a member index.
+
+### Messages to families
+
+The notification service needs no change. It sends a message for a new dose only, and a merge does not make a new dose.
 
 | Property | Use |
 |---|---|
