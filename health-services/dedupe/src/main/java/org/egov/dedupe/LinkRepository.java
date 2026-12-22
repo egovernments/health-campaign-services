@@ -17,7 +17,8 @@ class LinkRepository {
     enum Status { PROPOSED, REJECTED, MERGING, MERGED, UNDOING, UNDONE, BLOCKED }
 
     record Link(UUID id, String tenantId, String projectId, String projectPath, String keepRef, String duplicateRef,
-                double score, Status status, String reason, boolean doubleDose, int attempts, OffsetDateTime createdAt) {
+                double score, Status status, String reason, boolean doubleDose, int attempts, OffsetDateTime createdAt,
+                OffsetDateTime recheckAt) {
     }
 
     /** One record that a merge changed. The id and ref are those of the enrolment, or the marker value in the ref. */
@@ -28,7 +29,8 @@ class LinkRepository {
             rs.getString("tenant_id"), rs.getString("project_id"), rs.getString("project_path"),
             rs.getString("keep_ref"), rs.getString("duplicate_ref"), rs.getDouble("score"),
             Status.valueOf(rs.getString("status")), rs.getString("reason"), rs.getBoolean("double_dose"),
-            rs.getInt("attempts"), rs.getObject("created_at", OffsetDateTime.class));
+            rs.getInt("attempts"), rs.getObject("created_at", OffsetDateTime.class),
+            rs.getObject("recheck_at", OffsetDateTime.class));
 
     private final JdbcTemplate jdbc;
 
@@ -54,6 +56,13 @@ class LinkRepository {
                   AND string_to_array(project_path, '.') && string_to_array(?, ',')
                 ORDER BY created_at, id LIMIT ? OFFSET ?""",
                 LINK, tenantId, status.name(), String.join(",", projectIds), limit, offset);
+    }
+
+    long count(String tenantId, Status status, List<String> projectIds) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM link WHERE tenant_id = ? AND status = ?
+                  AND string_to_array(project_path, '.') && string_to_array(?, ',')""",
+                Long.class, tenantId, status.name(), String.join(",", projectIds));
     }
 
     /** Moves a link to the next status and stores who decided. False if the link is no longer in {@code from}. */
@@ -98,6 +107,33 @@ class LinkRepository {
                 WHERE m.tenant_id = ? AND m.beneficiary_ref = ? AND l.tenant_id = m.tenant_id
                   AND l.project_id = m.project_id AND l.duplicate_ref = m.child_ref AND l.status = 'MERGED'""",
                 delaySeconds, tenantId, beneficiaryRef);
+    }
+
+    /** The kept child has a new or changed dose. The merge is not affected, but there can be a double dose now. */
+    void recheckDoses(String tenantId, String beneficiaryRef, int delaySeconds) {
+        jdbc.update("""
+                UPDATE link l SET recheck_at = now() + make_interval(secs => ?)
+                FROM matching_record m
+                WHERE m.tenant_id = ? AND m.beneficiary_ref = ? AND l.tenant_id = m.tenant_id
+                  AND l.project_id = m.project_id AND l.keep_ref = m.child_ref AND l.status = 'MERGED'""",
+                delaySeconds, tenantId, beneficiaryRef);
+    }
+
+    /** Takes one merged link with a due check. After a failure, the check is due again when the lease ends. */
+    Optional<Link> takeRecheck() {
+        return jdbc.query("""
+                UPDATE link SET recheck_at = now() + interval '10 minutes'
+                WHERE id = (SELECT id FROM link WHERE status = 'MERGED' AND recheck_at <= now()
+                            ORDER BY recheck_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+                RETURNING *""", LINK).stream().findFirst();
+    }
+
+    /** Keeps the time of a newer event that came during the check. */
+    void finishRecheck(Link link, boolean doubleDose) {
+        jdbc.update("""
+                UPDATE link SET double_dose = ?, updated_at = CASE WHEN double_dose = ? THEN updated_at ELSE now() END,
+                    recheck_at = CASE WHEN recheck_at = ? THEN NULL ELSE recheck_at END
+                WHERE id = ? AND status = 'MERGED'""", doubleDose, doubleDose, link.recheckAt(), link.id());
     }
 
     /** Takes one due link. The lease lets a second instance take over if this one stops. */

@@ -10,6 +10,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.egov.dedupe.LinkRepository.Link;
@@ -42,6 +44,14 @@ class ReviewService {
                     ChildView keep, ChildView duplicate) {
     }
 
+    record Page(@JsonProperty("Links") List<LinkView> links, @JsonProperty("TotalCount") long totalCount) {
+    }
+
+    /** The new status, or the code and message of the refusal. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Result(UUID linkId, Status status, String code, String message) {
+    }
+
     private final HcmClient hcm;
     private final MatchRepository matches;
     private final LinkRepository links;
@@ -54,8 +64,9 @@ class ReviewService {
         this.properties = properties;
     }
 
-    List<LinkView> search(UserInfo user, Status status, int limit, int offset) {
-        List<Link> found = links.list(user.tenantId(), status, projectsOf(user), limit, offset);
+    Page search(UserInfo user, Status status, int limit, int offset) {
+        List<String> projects = projectsOf(user);
+        List<Link> found = links.list(user.tenantId(), status, projects, limit, offset);
         Map<String, Child> children = new HashMap<>();
         for (Link link : found) {
             for (String ref : List.of(link.keepRef(), link.duplicateRef())) {
@@ -63,12 +74,28 @@ class ReviewService {
             }
         }
         Map<String, ChildView> views = views(user.tenantId(), children);
-        return found.stream().map(l -> new LinkView(l.id(), l.status(), l.score(), l.reason(), l.doubleDose(), l.createdAt(),
+        List<LinkView> page = found.stream().map(l -> new LinkView(l.id(), l.status(), l.score(), l.reason(), l.doubleDose(), l.createdAt(),
                 views.get(l.projectId() + l.keepRef()), views.get(l.projectId() + l.duplicateRef()))).toList();
+        return new Page(page, links.count(user.tenantId(), status, projects));
     }
 
     Status decide(UserInfo user, UUID linkId, Action action, String note) {
+        return decide(user, projectsOf(user), linkId, action, note);
+    }
+
+    /** A refused link does not stop the others. */
+    List<Result> decideAll(UserInfo user, List<UUID> linkIds, Action action, String note) {
         List<String> projects = projectsOf(user);
+        return linkIds.stream().distinct().map(id -> {
+            try {
+                return new Result(id, decide(user, projects, id, action, note), null, null);
+            } catch (ReviewException e) {
+                return new Result(id, null, e.code, e.getMessage());
+            }
+        }).toList();
+    }
+
+    private Status decide(UserInfo user, List<String> projects, UUID linkId, Action action, String note) {
         Link link = links.find(linkId)
                 .filter(l -> l.tenantId().equals(user.tenantId()))
                 .filter(l -> Arrays.stream(l.projectPath().split("\\.")).anyMatch(projects::contains))

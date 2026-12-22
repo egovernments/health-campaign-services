@@ -25,7 +25,7 @@ The record with the earliest registration stays. The other record is the duplica
 
 - **Safe to repeat:** The job reads HCM again after each run and sends only what is still different. The status becomes `MERGED` when nothing is different.
 - **Late data:** If a phone with old data writes to the duplicate, the merge runs again.
-- **Double dose:** The link gets `doubleDose = true` if the kept child has two given doses with the same cycle and dose number. Dedupe does not delete a dose.
+- **Double dose:** The link gets `doubleDose = true` if the kept child has two given doses with the same cycle and dose number. A new dose of the kept child after the merge is checked too. Dedupe does not delete a dose.
 - **Undo:** `merge_log` holds the old value of each changed record. The undo writes these values back.
 
 ## API
@@ -38,7 +38,7 @@ Both calls need a `RequestInfo` with the user. The HCM gateway fills it. The use
 { "RequestInfo": {}, "status": "PROPOSED", "limit": 20, "offset": 0 }
 ```
 
-The answer has both children with their doses. `source` is `HCM`, or `MATCHING_TABLE` when HCM did not answer.
+`Links` has both children with their doses. `TotalCount` is the number of links with this status in the area of the user. `source` is `HCM`, or `MATCHING_TABLE` when HCM did not answer.
 
 `POST /dedupe/v1/link/_decide`
 
@@ -47,6 +47,15 @@ The answer has both children with their doses. `source` is `HCM`, or `MATCHING_T
 ```
 
 The actions are `APPROVE`, `REJECT` and `UNDO`.
+
+To decide many links, send `linkIds` with 1 to 100 ids in place of `linkId`. A refused link does not stop the others. Each link has its own result:
+
+```json
+{ "Results": [
+  { "linkId": "<id>", "status": "MERGING" },
+  { "linkId": "<id>", "code": "ALREADY_MERGED", "message": "The duplicate is already merged into another record" }
+] }
+```
 
 | Status | Meaning |
 |---|---|
@@ -79,7 +88,6 @@ The first start reads only new events. Children from before the install are comp
 
 - It compares children only in the same project and the same locality.
 - It does not compare a child without a birth date.
-- It has no screen for the review.
 - It does not change the member count of the household of the duplicate.
 
 ## Name rule

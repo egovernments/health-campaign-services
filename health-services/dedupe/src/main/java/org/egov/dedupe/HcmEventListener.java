@@ -45,6 +45,8 @@ class HcmEventListener {
     void onAttached(String event) {
         for (JsonNode record : records(event)) {
             mergeAgain(record, "projectBeneficiaryClientReferenceId");
+            links.recheckDoses(record.path("tenantId").asText(""), record.path("projectBeneficiaryClientReferenceId").asText(""),
+                    properties.merge().verifySeconds());
         }
     }
 

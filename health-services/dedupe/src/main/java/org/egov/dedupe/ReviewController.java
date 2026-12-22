@@ -2,12 +2,13 @@ package org.egov.dedupe;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.egov.dedupe.LinkRepository.Status;
 import org.egov.dedupe.ReviewService.Action;
-import org.egov.dedupe.ReviewService.LinkView;
+import org.egov.dedupe.ReviewService.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -35,8 +36,10 @@ class ReviewController {
     }
 
     record DecideRequest(@JsonProperty("RequestInfo") RequestInfo requestInfo,
-                         UUID linkId, Action action, String note) {
+                         UUID linkId, List<UUID> linkIds, Action action, String note) {
     }
+
+    private static final int MAX_LINKS = 100;
 
     private final ReviewService service;
 
@@ -45,17 +48,26 @@ class ReviewController {
     }
 
     @PostMapping("/_search")
-    Map<String, List<LinkView>> search(@RequestBody SearchRequest request) {
-        return Map.of("Links", service.search(user(request.requestInfo()),
+    Page search(@RequestBody SearchRequest request) {
+        return service.search(user(request.requestInfo()),
                 request.status() == null ? Status.PROPOSED : request.status(),
-                request.limit() == null ? 20 : Math.max(1, Math.min(request.limit(), 100)),
-                request.offset() == null ? 0 : Math.max(0, request.offset())));
+                request.limit() == null ? 20 : Math.max(1, Math.min(request.limit(), MAX_LINKS)),
+                request.offset() == null ? 0 : Math.max(0, request.offset()));
     }
 
+    /** One link in linkId, or many in linkIds. With linkIds, each link has its own result. */
     @PostMapping("/_decide")
     ResponseEntity<Map<String, Object>> decide(@RequestBody DecideRequest request) {
-        if (request.linkId() == null || request.action() == null) {
-            throw new ReviewException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "linkId and action are required");
+        List<UUID> many = request.linkIds();
+        if (request.action() == null || (request.linkId() == null) == (many == null)) {
+            throw new ReviewException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "action and one of linkId or linkIds are required");
+        }
+        if (many != null) {
+            if (many.isEmpty() || many.size() > MAX_LINKS || many.stream().anyMatch(Objects::isNull)) {
+                throw new ReviewException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "linkIds needs 1 to " + MAX_LINKS + " ids");
+            }
+            return ResponseEntity.accepted().body(Map.of("Results",
+                    service.decideAll(user(request.requestInfo()), many, request.action(), request.note())));
         }
         Status status = service.decide(user(request.requestInfo()), request.linkId(), request.action(), request.note());
         return ResponseEntity.accepted().body(Map.of("linkId", request.linkId(), "status", status));

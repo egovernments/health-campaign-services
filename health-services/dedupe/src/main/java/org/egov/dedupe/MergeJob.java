@@ -59,6 +59,14 @@ class MergeJob {
                 links.tryLater(link, e.getMessage(), wait);
             }
         }
+        for (Optional<Link> work = links.takeRecheck(); work.isPresent(); work = links.takeRecheck()) {
+            Link link = work.get();
+            try {
+                links.finishRecheck(link, hasDoubleDose(link.tenantId(), enrolment(link, links.root(link))));
+            } catch (HcmException e) {
+                log.warn("The dose check of link {} waits: {}", link.id(), e.getMessage());
+            }
+        }
     }
 
     private void merge(Link link) {
@@ -67,7 +75,8 @@ class MergeJob {
         ObjectNode target = enrolment(link, targetRef);
         ObjectNode duplicate = enrolment(link, link.duplicateRef());
         ObjectNode member = member(link);
-        if (isHeadOfOthers(tenant, member)) {
+        // Not after the first write: a person who joins the household later must not stop a finished merge.
+        if (Marker.get(member) == null && isHeadOfOthers(tenant, member)) {
             links.finish(link, Status.BLOCKED, "The duplicate is the head of a household with other members", false);
             return;
         }

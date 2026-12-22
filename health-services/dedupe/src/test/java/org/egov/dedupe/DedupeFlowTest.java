@@ -147,6 +147,65 @@ class DedupeFlowTest {
     }
 
     @Test
+    void equalDoseOfTheKeptChildAfterTheMergeIsReported() throws Exception {
+        String id = proposed();
+        decide(id, "APPROVE");
+        runMerge();
+        assertThat(doubleDose()).isFalse();
+        int updates = HCM.updates;
+
+        HCM.dose("late", "a", 1, 2);
+        events.onAttached("[" + HCM.get(Entity.TASK, "late") + "]");
+        HCM.down = true;
+        runRecheck();
+        assertThat(doubleDose()).as("HCM did not answer").isFalse();
+        HCM.down = false;
+        runRecheck();
+        assertThat(doubleDose()).isTrue();
+        assertThat(status(id)).isEqualTo("MERGED");
+        assertThat(HCM.updates).as("a check writes nothing").isEqualTo(updates);
+        assertThat(jdbc.queryForObject("SELECT recheck_at IS NULL FROM link", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void personWhoJoinsTheHouseholdLaterDoesNotStopALateDose() throws Exception {
+        String id = proposed();
+        decide(id, "APPROVE");
+        runMerge();
+        HCM.put(Entity.MEMBER, "m-x", Map.of("individualClientReferenceId", "x", "householdClientReferenceId", "h-b",
+                "isHeadOfHousehold", false));
+        HCM.dose("late", "b", 2, 1);
+        events.onAttached("[" + HCM.get(Entity.TASK, "late") + "]");
+        runMerge();
+        assertThat(status(id)).isEqualTo("MERGED");
+        assertThat(HCM.get(Entity.TASK, "late").path("projectBeneficiaryClientReferenceId").asText()).isEqualTo("b-a");
+    }
+
+    @Test
+    void manyLinksAreDecidedTogetherAndEachHasAResult() throws Exception {
+        HCM.child("c", "Amina", "Testwood", "01/02/2024", 50);
+        for (String ref : List.of("a", "b", "c")) {
+            events.onIndividual("[" + HCM.get(Entity.INDIVIDUAL, ref) + "]");
+        }
+        detect.run();
+        JsonNode found = search("reviewer");
+        assertThat(found.path("TotalCount").asInt()).isEqualTo(3);
+        String unknown = "00000000-0000-0000-0000-000000000000";
+        List<String> ids = new java.util.ArrayList<>(found.path("Links").findValuesAsText("id"));
+        ids.add(unknown);
+        MockHttpServletResponse answer = call("_decide", "reviewer", "DEDUPE_REVIEWER", Map.of("linkIds", ids, "action", "APPROVE"));
+        assertThat(answer.getStatus()).isEqualTo(202);
+        JsonNode results = mapper.readTree(answer.getContentAsString()).path("Results");
+        assertThat(results).hasSize(4);
+        assertThat(results.findValuesAsText("status")).as("one child has two possible targets").containsExactly("MERGING", "MERGING");
+        assertThat(results.findValuesAsText("code")).containsExactlyInAnyOrder("ALREADY_MERGED", "NO_LINK");
+        assertThat(call("_decide", "reviewer", "DEDUPE_REVIEWER",
+                Map.of("linkIds", List.of(), "action", "APPROVE")).getStatus()).isEqualTo(400);
+        assertThat(call("_decide", "reviewer", "DEDUPE_REVIEWER",
+                Map.of("linkId", unknown, "linkIds", ids, "action", "APPROVE")).getStatus()).isEqualTo(400);
+    }
+
+    @Test
     void oldDataFromAPhoneIsMergedAgain() throws Exception {
         String id = proposed();
         decide(id, "APPROVE");
@@ -250,6 +309,15 @@ class DedupeFlowTest {
             merge.run();
             HCM.saveUpdates();
         }
+    }
+
+    private void runRecheck() {
+        jdbc.update("UPDATE link SET recheck_at = now() WHERE recheck_at IS NOT NULL");
+        merge.run();
+    }
+
+    private boolean doubleDose() {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT double_dose FROM link", Boolean.class));
     }
 
     private String status(String id) {
