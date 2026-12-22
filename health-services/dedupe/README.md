@@ -1,0 +1,96 @@
+# Dedupe
+
+This service finds children who are registered two times in one campaign. It links the two records and changes nothing in HCM until a reviewer approves the link.
+
+HCM does not call this service. If dedupe stops, HCM continues to work.
+
+## Flow
+
+1. An HCM event tells dedupe which child changed. Dedupe takes only the ids from the event.
+2. After a delay, dedupe reads the current values from the HCM APIs. It stores a cleaned copy in its matching table.
+3. Dedupe compares the child with children of the same project, locality and sex.
+4. For each possible duplicate, dedupe stores a link with the status `PROPOSED`.
+5. A reviewer approves or rejects the link.
+6. After approval, the merge job writes the change with the normal HCM APIs. The phones get it with their normal download.
+
+## What a merge changes
+
+The record with the earliest registration stays. The other record is the duplicate.
+
+| HCM record | Change |
+|---|---|
+| Doses, side effects, referrals of the duplicate | They point to the enrolment of the kept child. |
+| Household member and enrolment of the duplicate | They get the extra field `mergedInto` with the `clientReferenceId` of the kept child. |
+| Person record | No change. HCM can return masked names, and an update would save them. |
+
+- **Safe to repeat:** The job reads HCM again after each run and sends only what is still different. The status becomes `MERGED` when nothing is different.
+- **Late data:** If a phone with old data writes to the duplicate, the merge runs again.
+- **Double dose:** The link gets `doubleDose = true` if the kept child has two given doses with the same cycle and dose number. Dedupe does not delete a dose.
+- **Undo:** `merge_log` holds the old value of each changed record. The undo writes these values back.
+
+## API
+
+Both calls need a `RequestInfo` with the user. The HCM gateway fills it. The user needs the role `DEDUPE_REVIEWER`. The user sees only links in the projects where HCM has them as staff, and below these projects.
+
+`POST /dedupe/v1/link/_search`
+
+```json
+{ "RequestInfo": {}, "status": "PROPOSED", "limit": 20, "offset": 0 }
+```
+
+The answer has both children with their doses. `source` is `HCM`, or `MATCHING_TABLE` when HCM did not answer.
+
+`POST /dedupe/v1/link/_decide`
+
+```json
+{ "RequestInfo": {}, "linkId": "<id>", "action": "APPROVE", "note": "same mother" }
+```
+
+The actions are `APPROVE`, `REJECT` and `UNDO`.
+
+| Status | Meaning |
+|---|---|
+| `PROPOSED` | A reviewer must decide. |
+| `REJECTED` | Different children. The pair is not proposed again. |
+| `MERGING`, `UNDOING` | The job works on the link. `reason` holds the last error. |
+| `MERGED`, `UNDONE` | HCM has the change. |
+| `BLOCKED` | The duplicate is the head of a household with other members. A person must first correct the household. |
+
+## Install
+
+1. Create a database, or use a schema of an existing one. The service creates the schema `dedupe` and the extension `fuzzystrmatch`.
+2. Set the properties in the table.
+3. Add the role `DEDUPE_REVIEWER` and the two API paths to the access control of HCM. Protect the path `/dedupe` with the gateway.
+4. Set `egov.downsync.changed.family.enabled=true` in `referralmanagement`, or use its matview flow. Without this, a moved dose can stay away from a phone that already has the family.
+5. Use a phone app that knows the field `mergedInto`. An older app shows the duplicate without doses.
+
+| Property | Use |
+|---|---|
+| `spring.datasource.*` | Database of this service. The URL needs `currentSchema=dedupe,public`. |
+| `spring.kafka.bootstrap-servers` | Kafka of HCM. |
+| `dedupe.host.*` | Addresses of the services `individual`, `household`, `project` and `referralmanagement`. |
+| `dedupe.service-user.*` | The HCM user that dedupe acts as. It needs a role that reads names without a mask. |
+| `dedupe.detect.birth-date-window-days` | Largest difference between birth dates. Default: 365. |
+| `dedupe.detect.min-name-score` | Smallest name score for a link. Default: 0.6. |
+
+The first start reads only new events. Children from before the install are compared when they change.
+
+## Limits of this version
+
+- It compares children only in the same project and the same locality.
+- It does not compare a child without a birth date.
+- It has no screen for the review.
+- It does not change the member count of the household of the duplicate.
+
+## Name rule
+
+`NameCleaner.java` cleans the names. The SQL function `name_score` compares them. The phone app has the same rule in `digit_crud_bloc`. Both sides pass the cases in `src/test/resources/name-rule-cases.csv`. Change both sides together.
+
+## Tests
+
+The flow tests use a real PostgreSQL and a fake HCM. They delete all data in the database, so use a throwaway one. Without the variable, Maven skips them.
+
+```
+docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:14-alpine
+DEDUPE_TEST_DB_URL="jdbc:postgresql://localhost:5432/postgres?currentSchema=dedupe,public" mvn test
+```

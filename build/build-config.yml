@@ -74,6 +74,13 @@ config:
       - work-dir: "health-services/fhir-supplychain-transformer"
         image-name: "fhir-supplychain-transformer"
         dockerfile: "build/maven-java17/Dockerfile"
+  - name: "builds/health-campaign-services/health-services/dedupe-java-17"
+    build:
+      - work-dir: "health-services/dedupe"
+        image-name: "dedupe"
+        dockerfile: "build/maven-java17/Dockerfile"
+      - work-dir: "health-services/dedupe/src/main/resources/db"
+        image-name: "dedupe-db"
   - name: "builds/health-campaign-services/health-services/referralmanagement-java-17"
     build:
       - work-dir: "health-services/referralmanagement"
