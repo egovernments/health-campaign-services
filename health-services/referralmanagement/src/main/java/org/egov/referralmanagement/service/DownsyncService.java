@@ -137,6 +137,12 @@ public class DownsyncService {
         /* search household */
         householdClientRefIds = searchHouseholds(downsyncRequest, downsync);
 
+        // The households are the ones with a change. The rest of each family is sent complete.
+        Long lastSyncedTime = downsyncCriteria.getLastSyncedTime();
+        if (isChangedFamilySearch(downsyncCriteria)) {
+            downsyncCriteria.setLastSyncedTime(null);
+        }
+
         /* search household member using household client reference ids */
         if (isSyncTimeAvailable || !CollectionUtils.isEmpty(householdClientRefIds)) {
             individualClientRefIds = searchMembers(downsyncRequest, downsync, householdClientRefIds);
@@ -170,10 +176,6 @@ public class DownsyncService {
             referralSearch(downsyncRequest, downsync, beneficiaryClientRefIds);
         }
 
-        /* search hf referrals - HFReferrals can be directly created by Distributors */
-        hfReferralSearch(downsyncRequest, downsync);
-
-
         if (isSyncTimeAvailable || !CollectionUtils.isEmpty(taskClientRefIds)) {
             searchSideEffect(downsyncRequest, downsync, taskClientRefIds);
         }
@@ -184,9 +186,18 @@ public class DownsyncService {
             searchServices(downsyncRequest, downsync, individualClientRefIds, householdClientRefIds);
         }
 
+        /* search hf referrals - HFReferrals can be directly created by Distributors.
+        *  They belong to the project and not to a family, so they stay incremental */
+        downsyncCriteria.setLastSyncedTime(lastSyncedTime);
+        hfReferralSearch(downsyncRequest, downsync);
+
         return downsync;
     }
 
+
+    private boolean isChangedFamilySearch(DownsyncCriteria criteria) {
+        return configs.isChangedFamilyDownsyncEnabled() && !configs.isEnableMatviewSearch() && criteria.getLastSyncedTime() != null;
+    }
 
     /**
      *
@@ -205,6 +216,15 @@ public class DownsyncService {
             downsync.getDownsyncCriteria().setTotalCount(res.getX());
             downsync.setHouseholds(households);
             return households.stream().map(Household::getClientReferenceId).collect(Collectors.toList());
+        }
+
+        if (isChangedFamilySearch(criteria)) {
+            Tuple<Long, List<Household>> res = householdRepository.findWithChangedFamily(criteria.getTenantId(), criteria.getProjectId(),
+                    criteria.getLocality(), criteria.getLastSyncedTime(), Boolean.TRUE.equals(criteria.getIncludeDeleted()),
+                    criteria.getLimit(), criteria.getOffset());
+            downsync.getDownsyncCriteria().setTotalCount(res.getX());
+            downsync.setHouseholds(res.getY());
+            return res.getY().stream().map(Household::getClientReferenceId).collect(Collectors.toList());
         }
 
         StringBuilder householdUrl = new StringBuilder(configs.getHouseholdHost())
