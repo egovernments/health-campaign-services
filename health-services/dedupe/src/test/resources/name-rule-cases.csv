@@ -1,0 +1,19 @@
+name_a,name_b,score,why
+Aisha Musa,aisha  MUSA,1.000,case and spaces
+Aisha Musa,Aesha Musa,0.950,one letter differs
+Aisha Musa,Musa Aisha,1.000,word order
+Aisha Musa,Aisha,0.500,one word missing
+Aisha Musa Bello,Aisha Musa,0.667,two of three words
+Mohammed Sani,Muhammad Sani,0.950,two letters differ in a long word
+Hassan Musa,Hussaini Musa,0.000,different names
+Hassan Musa,Hussain Musa,0.000,different names
+Fatimah Umar,Fatima Umar,0.950,last letter
+Sa'adatu Ali,Saadatu Ali,1.000,apostrophe
+Ƙasimu Ɗanladi,Kasimu Danladi,1.000,hooked letters
+Ọlá Adé,Ola Ade,1.000,accent marks
+Ali Bello,Ala Bello,0.000,short word must be equal
+Musa Musa,Musa Bello,0.000,one word cannot match two times
+Amina,Zainab,0.000,different names
+Abdullahi,Abdulahi,1.000,double letter
+Yusuf Ibrahim,Yusif Ibraheem,0.900,both words differ
+,Aisha,0.000,empty name

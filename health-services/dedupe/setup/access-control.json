@@ -1,0 +1,81 @@
+{
+  "ACCESSCONTROL-ROLES.roles": [
+    {
+      "code": "DEDUPE_REVIEWER",
+      "name": "Duplicate reviewer",
+      "description": "Reviews possible duplicate children"
+    }
+  ],
+  "ACCESSCONTROL-ACTIONS-TEST.actions-test": [
+    {
+      "id": 4200,
+      "url": "/dedupe/v1/link/_search",
+      "code": "null",
+      "name": "Search duplicate links",
+      "path": "",
+      "enabled": false,
+      "displayName": "Search duplicate links",
+      "orderNumber": 0,
+      "serviceCode": "dedupe",
+      "parentModule": ""
+    },
+    {
+      "id": 4201,
+      "url": "/dedupe/v1/link/_decide",
+      "code": "null",
+      "name": "Decide duplicate links",
+      "path": "",
+      "enabled": false,
+      "displayName": "Decide duplicate links",
+      "orderNumber": 0,
+      "serviceCode": "dedupe",
+      "parentModule": ""
+    },
+    {
+      "id": 4202,
+      "url": "card",
+      "code": "DEDUPE",
+      "name": "DEDUPE.REVIEW",
+      "path": "DEDUPE.REVIEW",
+      "enabled": true,
+      "leftIcon": "PersonSearch",
+      "displayName": "DEDUPE.REVIEW",
+      "orderNumber": 1,
+      "parentModule": "DEDUPE",
+      "navigationURL": "/console/employee/dedupe"
+    }
+  ],
+  "ACCESSCONTROL-ROLEACTIONS.roleactions": [
+    {
+      "actionid": "4200",
+      "rolecode": "DEDUPE_REVIEWER",
+      "tenantid": "<tenant>",
+      "actioncode": ""
+    },
+    {
+      "actionid": "4201",
+      "rolecode": "DEDUPE_REVIEWER",
+      "tenantid": "<tenant>",
+      "actioncode": ""
+    },
+    {
+      "actionid": "4202",
+      "rolecode": "DEDUPE_REVIEWER",
+      "tenantid": "<tenant>",
+      "actioncode": ""
+    }
+  ],
+  "tenant.citymodule": [
+    {
+      "code": "Dedupe",
+      "module": "Dedupe",
+      "order": 13,
+      "active": true,
+      "tenants": [
+        {
+          "code": "<tenant>"
+        }
+      ]
+    }
+  ]
+}

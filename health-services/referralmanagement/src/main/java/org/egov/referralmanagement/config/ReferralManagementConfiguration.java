@@ -154,6 +154,12 @@ public class ReferralManagementConfiguration {
     @Value("${egov.enable.matview.search}")
     private boolean enableMatviewSearch;
 
+    // When true, an incremental downsync finds a household if any record of its family changed (member,
+    // individual, beneficiary, task, side effect, referral) and sends the whole family. When false, a change
+    // is sent only if the household and every record between them changed too. The matview flow does not use it.
+    @Value("${egov.downsync.changed.family.enabled:false}")
+    private boolean changedFamilyDownsyncEnabled;
+
     // When false, the cross-entity existence checks (project / beneficiary / task / side-effect / referrer /
     // recipient) are skipped on the referral & side-effect create/update chains so records are not rejected
     // while a referenced parent is still on the persister queue. Default FALSE = disabled (validators off) for the unified-dev rollout test; set true to enforce.

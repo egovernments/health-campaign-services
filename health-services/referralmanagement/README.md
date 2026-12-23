@@ -17,6 +17,7 @@ Changes from v2.0 to v2.1, in plain language for product owners, QA and ops.
 | Property | Default | Effect |
 |---|---|---|
 | `referralmanagement.relationship.validation` | `false` | Read live per request. When `false`, cross-entity **existence** checks (project, project-beneficiary, project-task, referrer, recipient staff/facility, side-effect) are **skipped** on the referral & side-effect create/update chains, so a record is not rejected while a referenced parent is still on the persister queue (offline-first). The `recipientType` enum check and all structural/uniqueness checks stay on. Set `true` to enforce existence. |
+| `egov.downsync.changed.family.enabled` | `false` | When `true`, an incremental downsync finds each household where any record of the family changed, and sends the whole family. The matview flow and the pre-generated files do not use it. |
 
 > **Note:** the default (`false`) means existence validation is **OFF**; deployments that need parents verified synchronously must set this to `true` per environment (via the deploy/config repo).
 
