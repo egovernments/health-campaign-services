@@ -32,13 +32,16 @@ on:
         options:
           - master
           - develop
-          - HCMPRE-4812-facility-name-validation
+          - feature/bank-validation-mdms
+          - HCMPRE-2820-individual-drop-password
+          - airflow-analysis
           - airflow-godeep
+          - customize-2.1/project-factory-prod-bulkmapping
+          - HCMPRE-4812-facility-name-validation
           - security/report-blob-sas
           - security/add-blob-report-sas
-          - customize-2.1/project-factory-prod-bulkmapping
           - gh-pages
-          - airflow-analysis
+          - develop-hcm-patch
           - customize-2.1-worker-registry-bankaccnum-length-01
           - customize-2.1-worker-registry-bankaccnum-length
           - master-ekfrazo-bankaccnum-02
@@ -227,9 +230,6 @@ on:
           - master-impel-dump
           - HDDF-1277
           - empty-task-downsync
-          - airflow-taraba
-          - hcm-migration
-          - bauchi-transformer-fixes
 jobs:
   setup:
     uses: egovernments/DIGIT-DevOps/.github/workflows/reusable-setup.yaml@reusable-build-v1
