@@ -496,7 +496,10 @@ public class IndividualService {
                                           List<Individual> individualList, ApiOperation apiOperation,
                                           Map<Individual, ErrorDetails> errorDetails, boolean generateDummyMobile) {
         List<Individual> validIndividuals = new ArrayList<>(individualList);
-        if (!properties.isUserSyncEnabled()) return validIndividuals;
+        if (!properties.isUserSyncEnabled()) {
+            clearPasswords(individualList);
+            return validIndividuals;
+        }
 
         if (apiOperation.equals(ApiOperation.CREATE)) {
             integrateCreateBulk(request, individualList, errorDetails, validIndividuals, generateDummyMobile);
@@ -528,7 +531,20 @@ public class IndividualService {
                 }
             }
         }
+        clearPasswords(individualList);
         return validIndividuals;
+    }
+
+    /**
+     * The password is only needed for the egov-user call above. Individual does not store it,
+     * so clear it before the records are pushed to Kafka; otherwise the indexer copies it into
+     * Elasticsearch. Callers such as HRMS keep their own copy and do not read it from the response.
+     */
+    private void clearPasswords(List<Individual> individuals) {
+        individuals.stream()
+                .map(Individual::getUserDetails)
+                .filter(Objects::nonNull)
+                .forEach(userDetails -> userDetails.setPassword(null));
     }
 
     /**
