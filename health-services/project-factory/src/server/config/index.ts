@@ -17,6 +17,15 @@ const config = {
     // Repeat downloads inside this window reuse the finished file instead of regenerating; 0 disables reuse
     reuseWindowMs: process.env.GENERATED_RESOURCE_REUSE_WINDOW_MS ? parseInt(process.env.GENERATED_RESOURCE_REUSE_WINDOW_MS, 10) : 30000,
     downloadWaitTimeoutMs: Math.max(0, resolveHttpTimeout(process.env.GENERATED_RESOURCE_DOWNLOAD_WAIT_TIMEOUT_MS, 300000)) || 300000,
+    staleInProgressThresholdMs: Math.max(0, resolveHttpTimeout(process.env.GENERATED_RESOURCE_STALE_INPROGRESS_MS, 300000)) || 300000,
+    statusPollIntervalMs: Math.max(0, resolveHttpTimeout(process.env.GENERATED_RESOURCE_STATUS_POLL_INTERVAL_MS, 1000)) || 1000,
+  },
+  server: {
+    socketTimeoutMs: Math.max(0, resolveHttpTimeout(process.env.SERVER_SOCKET_TIMEOUT_MS, 480000)) || 480000,
+    requestTimeoutMs: Math.max(0, resolveHttpTimeout(process.env.SERVER_REQUEST_TIMEOUT_MS, 480000)) || 480000,
+    requestTimeoutMarginMs: Math.max(0, resolveHttpTimeout(process.env.SERVER_REQUEST_TIMEOUT_MARGIN_MS, 60000)) || 60000,
+    keepAliveTimeoutMs: Math.max(0, resolveHttpTimeout(process.env.SERVER_KEEP_ALIVE_TIMEOUT_MS, 90000)) || 90000,
+    headersTimeoutMs: Math.max(0, resolveHttpTimeout(process.env.SERVER_HEADERS_TIMEOUT_MS, 120000)) || 120000,
   },
   isProduction: process.env ? true : false,
   token: "",

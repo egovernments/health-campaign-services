@@ -75,7 +75,7 @@ jest.mock("../utils/redisUtils", () => ({
 const mockConfig = {
     cacheTime: 300,
     cacheValues: { resetCache: false },
-    generatedResource: { reuseWindowMs: 30000, downloadWaitTimeoutMs: 300000 },
+    generatedResource: { reuseWindowMs: 30000, downloadWaitTimeoutMs: 300000, staleInProgressThresholdMs: 300000, statusPollIntervalMs: 1000 },
 };
 
 jest.mock("../config/index", () => ({
@@ -156,6 +156,8 @@ describe("downloadDataService bulk attendance reuse behavior", () => {
         mockValidateDownloadRequest.mockResolvedValue(undefined);
         mockConfig.generatedResource.reuseWindowMs = 30000;
         mockConfig.generatedResource.downloadWaitTimeoutMs = 300000;
+        mockConfig.generatedResource.staleInProgressThresholdMs = 300000;
+        mockConfig.generatedResource.statusPollIntervalMs = 1000;
         mockSearchGeneratedResources.mockResolvedValue([]);
         mockSearchAllGeneratedResources.mockResolvedValue([]);
     });
@@ -383,5 +385,54 @@ describe("downloadDataService bulk attendance reuse behavior", () => {
 
         expect(mockGenerateTemplateDataService).toHaveBeenCalledTimes(1);
         expect(result).toEqual([COMPLETED_NEW_RESOURCE]);
+    });
+
+    it("polls status at the configured interval until the download wait ends", async () => {
+        mockConfig.generatedResource.downloadWaitTimeoutMs = 600;
+        mockConfig.generatedResource.statusPollIntervalMs = 200;
+        const stillRunning = { ...NEW_RESOURCE, status: "inprogress" };
+        mockGenerateTemplateDataService.mockResolvedValue(stillRunning);
+        mockSearchGeneratedResources.mockResolvedValue([stillRunning]);
+
+        const result = await downloadDataService(buildRequest());
+
+        expect(mockSearchGeneratedResources).toHaveBeenCalledTimes(3);
+        expect(result).toEqual([stillRunning]);
+    });
+
+    describe("configurable stale in-progress threshold", () => {
+        const sixMinutesAgo = () => Date.now() - 6 * 60 * 1000;
+        const runningForSixMinutes = () => ({
+            ...NEW_RESOURCE,
+            id: "running-six-min-id",
+            additionalDetails: { localityCode: "loc-1" },
+            auditDetails: { createdTime: sixMinutesAgo(), lastModifiedTime: sixMinutesAgo(), createdBy: "u", lastModifiedBy: "u" },
+        });
+
+        it("reuses a 6-minute-old in-progress generation when the threshold is 30 minutes", async () => {
+            mockConfig.generatedResource.staleInProgressThresholdMs = 30 * 60 * 1000;
+            const running = runningForSixMinutes();
+            const completed = { ...running, status: "completed", fileStoreid: "running-file" };
+            mockSearchAllGeneratedResources.mockResolvedValue([running]);
+            mockSearchGeneratedResources.mockResolvedValue([completed]);
+
+            const result = await downloadDataService(buildRequest());
+
+            expect(mockGenerateTemplateDataService).not.toHaveBeenCalled();
+            expect(mockCallGenerate).not.toHaveBeenCalled();
+            expect(result).toEqual([completed]);
+        });
+
+        it("regenerates a 6-minute-old in-progress generation when the threshold is 5 minutes", async () => {
+            mockConfig.generatedResource.staleInProgressThresholdMs = 5 * 60 * 1000;
+            mockSearchAllGeneratedResources.mockResolvedValue([runningForSixMinutes()]);
+            mockSearchGeneratedResources.mockResolvedValue([COMPLETED_NEW_RESOURCE]);
+            mockGenerateTemplateDataService.mockResolvedValue(NEW_RESOURCE);
+
+            const result = await downloadDataService(buildRequest());
+
+            expect(mockGenerateTemplateDataService).toHaveBeenCalledTimes(1);
+            expect(result).toEqual([COMPLETED_NEW_RESOURCE]);
+        });
     });
 });

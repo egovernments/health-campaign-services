@@ -33,8 +33,6 @@ const sheetManageGenerationTypes = new Set<string>(
     Object.keys(generationtTemplateConfigs).filter((type) => !legacyOwnedGenerationTypes.has(type))
 );
 
-const downloadGeneratedStatusPollIntervalMs = 1000;
-const staleInProgressResourceThresholdMs = 5 * 60 * 1000;
 
 const DISTRIBUTOR_ROLE_CODE = "DISTRIBUTOR";
 const WORKER_ID_COLUMN = "HCM_ADMIN_CONSOLE_USER_WORKER_ID";
@@ -61,7 +59,7 @@ function isStaleInProgressResource(resource: any): boolean {
     if (resource?.status !== generatedResourceStatuses.inprogress) return false;
     const createdTime = toEpoch(resource?.auditDetails?.createdTime);
     if (!Number.isFinite(createdTime)) return false;
-    return Date.now() - createdTime > staleInProgressResourceThresholdMs;
+    return Date.now() - createdTime > config.generatedResource.staleInProgressThresholdMs;
 }
 
 // Falls back to createdTime so a row without a completion stamp yields a shorter window, never a longer one
@@ -96,7 +94,8 @@ async function waitForGeneratedResourceTerminalStatus(
     locale: string,
     generatedResourceId: string
 ): Promise<any | null> {
-    const maxAttempts = Math.max(1, Math.ceil(config.generatedResource.downloadWaitTimeoutMs / downloadGeneratedStatusPollIntervalMs));
+    const pollIntervalMs = config.generatedResource.statusPollIntervalMs;
+    const maxAttempts = Math.max(1, Math.ceil(config.generatedResource.downloadWaitTimeoutMs / pollIntervalMs));
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const generatedResources = await searchGeneratedResources(
             { ...requestQuery, id: generatedResourceId },
@@ -110,7 +109,7 @@ async function waitForGeneratedResourceTerminalStatus(
         }
 
         if (attempt < maxAttempts - 1) {
-            await sleep(downloadGeneratedStatusPollIntervalMs);
+            await sleep(pollIntervalMs);
         }
     }
     return null;
