@@ -15,7 +15,7 @@ import {callGenerate } from "../utils/generateUtils";
 import { attendanceSheetNames, dataRowStatuses, generatedResourceStatuses } from "../config/constants";
 import { isCampaignIdOfMicroplan } from "../utils/campaignUtils";
 import { generateDataService as generateTemplateDataService } from "./sheetManageService";
-import { localityKeyOf } from "../utils/generatedResourceUtils";
+import { isSameReuseScope, localityKeyOf } from "../utils/generatedResourceUtils";
 import { GenerateTemplateQuery } from "../models/GenerateTemplateQuery";
 import { generationtTemplateConfigs } from "../config/generationtTemplateConfigs";
 
@@ -79,9 +79,9 @@ function isReusableCompletedResource(resource: any): boolean {
     return Date.now() - completedAt <= reuseWindowMs;
 }
 
-function newestForLocality(resources: any[], localityKey: string | null): any {
+function newestInReuseScope(resources: any[], type: string, localityKey: string | null, userUuid: string): any {
     return (Array.isArray(resources) ? resources : [])
-        .filter((resource) => localityKeyOf(resource) === localityKey)
+        .filter((resource) => isSameReuseScope(resource, type, localityKey, userUuid))
         .sort((a, b) => toEpoch(b?.auditDetails?.createdTime) - toEpoch(a?.auditDetails?.createdTime))[0];
 }
 
@@ -144,7 +144,7 @@ const downloadDataService = async (request: express.Request) => {
             },
             locale
         );
-        const latestResource = newestForLocality(candidates || [], requestLocalityKey);
+        const latestResource = newestInReuseScope(candidates || [], type, requestLocalityKey, userUuid);
         const hasFreshInProgressResource =
             latestResource?.status === generatedResourceStatuses.inprogress
             && !isStaleInProgressResource(latestResource);

@@ -17,7 +17,7 @@ import { ResourceDetails } from "../config/models/resourceDetailsSchema";
 import { fetchFileFromFilestore } from "../api/coreApis";
 import { EnrichProcessConfigUtil } from "./EnrichProcessConfigUtil";
 import { processTemplateConfigs } from "../config/processTemplateConfigs";
-import { localityKeyOf } from "./generatedResourceUtils";
+import { isSameReuseScope, localityKeyOf } from "./generatedResourceUtils";
 import { normalizeProcessType } from "./processTypeUtils";
 
 /** Expires any prior generated resources for this key and produces a fresh in-progress record to track template generation. */
@@ -43,7 +43,7 @@ export async function initializeGenerateAndGetResponse(
     ]);
 
     const sameLocality = (resources: any[]) =>
-        (Array.isArray(resources) ? resources : []).filter((resource) => localityKeyOf(resource) === localityKey);
+        (Array.isArray(resources) ? resources : []).filter((resource) => isSameReuseScope(resource, type, localityKey, userUuid));
 
     const expiredResources = [
         ...markAsExpired(sameLocality(completed), currentTime, userUuid),

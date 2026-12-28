@@ -1,0 +1,79 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`buildRowsFromCampaignUsers output stays identical default sheet config (approver ancestor-and-self, others self only) 1`] = `
+{
+  "counters": {
+    "acceptedRows": 500,
+    "acceptedRowsBySheet": {
+      "HCM_REGISTER_APPROVER_SHEET": 350,
+      "HCM_REGISTER_MARKER_SHEET": 104,
+      "HCM_REGISTER_WORKER_SHEET": 46,
+    },
+    "campaignUserRowsSeen": 2744,
+    "registerCount": 7,
+    "skippedBoundaryMismatch": 1537,
+    "skippedDeletedRows": 84,
+    "skippedMissingBoundaryCode": 126,
+    "skippedMissingRawData": 84,
+    "skippedUnclassifiedRole": 413,
+    "skippedUnknownPerson": 0,
+  },
+  "rowCounts": {
+    "HCM_REGISTER_APPROVER_SHEET": 323,
+    "HCM_REGISTER_MARKER_SHEET": 103,
+    "HCM_REGISTER_WORKER_SHEET": 46,
+  },
+  "sha256": "7ebe7871773d31f292d8fae0609707ddb4f4fb025736fb8f795b6b8aff0e15fd",
+}
+`;
+
+exports[`buildRowsFromCampaignUsers output stays identical level-range filter on the worker sheet 1`] = `
+{
+  "counters": {
+    "acceptedRows": 625,
+    "acceptedRowsBySheet": {
+      "HCM_REGISTER_APPROVER_SHEET": 433,
+      "HCM_REGISTER_MARKER_SHEET": 101,
+      "HCM_REGISTER_WORKER_SHEET": 91,
+    },
+    "campaignUserRowsSeen": 2709,
+    "registerCount": 7,
+    "skippedBoundaryMismatch": 1538,
+    "skippedDeletedRows": 70,
+    "skippedMissingBoundaryCode": 119,
+    "skippedMissingRawData": 84,
+    "skippedUnclassifiedRole": 273,
+    "skippedUnknownPerson": 0,
+  },
+  "rowCounts": {
+    "HCM_REGISTER_APPROVER_SHEET": 397,
+    "HCM_REGISTER_MARKER_SHEET": 100,
+    "HCM_REGISTER_WORKER_SHEET": 91,
+  },
+  "sha256": "950de2f18942aaf5f2a30823f69a21225f4586ccb14db4e327d3f66a7c59ff5d",
+}
+`;
+
+exports[`buildRowsFromCampaignUsers output stays identical no registers or no users gives empty sheets 1`] = `
+{
+  "counters": null,
+  "rowCounts": {
+    "HCM_REGISTER_APPROVER_SHEET": 0,
+    "HCM_REGISTER_MARKER_SHEET": 0,
+    "HCM_REGISTER_WORKER_SHEET": 0,
+  },
+  "sha256": "733a16e8c515cb5225371f57978158da8c440c3cf5a97b2c684951cb0d8675ca",
+}
+`;
+
+exports[`buildRowsFromCampaignUsers output stays identical no registers or no users gives empty sheets 2`] = `
+{
+  "counters": null,
+  "rowCounts": {
+    "HCM_REGISTER_APPROVER_SHEET": 0,
+    "HCM_REGISTER_MARKER_SHEET": 0,
+    "HCM_REGISTER_WORKER_SHEET": 0,
+  },
+  "sha256": "733a16e8c515cb5225371f57978158da8c440c3cf5a97b2c684951cb0d8675ca",
+}
+`;

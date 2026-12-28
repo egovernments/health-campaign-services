@@ -44,3 +44,35 @@ describe('configurable download and server timeouts', () => {
     }
   });
 });
+
+describe('bulk-mapping speed and reuse-scope settings', () => {
+  afterEach(() => {
+    process.env = originalEnv;
+    jest.resetModules();
+  });
+
+  it('defaults keep today\'s behaviour', () => {
+    const fresh = loadWith({});
+    expect(fresh.generatedResource.campaignWideTypes).toEqual([]);
+    expect(fresh.generatedResource.reusePerUserTypes).toEqual([]);
+    expect(fresh.attendanceBulkMapping).toEqual({ roleSource: 'hrms', individualProfileSearchBatchSize: 100, individualProfileSearchConcurrency: 1 });
+  });
+
+  it('reads type lists, role source and individual search tuning from the environment', () => {
+    const fresh = loadWith({
+      GENERATED_RESOURCE_CAMPAIGN_WIDE_TYPES: ' attendanceRegisterUserBulkMapping , user ',
+      GENERATED_RESOURCE_REUSE_PER_USER_TYPES: 'attendanceRegisterUserBulkMapping',
+      BULK_MAPPING_ROLE_SOURCE: ' Compare ',
+      INDIVIDUAL_PROFILE_SEARCH_BATCH_SIZE: '50',
+      INDIVIDUAL_PROFILE_SEARCH_CONCURRENCY: '5',
+    });
+    expect(fresh.generatedResource.campaignWideTypes).toEqual(['attendanceRegisterUserBulkMapping', 'user']);
+    expect(fresh.generatedResource.reusePerUserTypes).toEqual(['attendanceRegisterUserBulkMapping']);
+    expect(fresh.attendanceBulkMapping).toEqual({ roleSource: 'compare', individualProfileSearchBatchSize: 50, individualProfileSearchConcurrency: 5 });
+  });
+
+  it.each(['', 'abc', '0', '-3'])('falls back to defaults for invalid value %p', (raw) => {
+    const fresh = loadWith({ BULK_MAPPING_ROLE_SOURCE: raw, INDIVIDUAL_PROFILE_SEARCH_BATCH_SIZE: raw, INDIVIDUAL_PROFILE_SEARCH_CONCURRENCY: raw });
+    expect(fresh.attendanceBulkMapping).toEqual({ roleSource: 'hrms', individualProfileSearchBatchSize: 100, individualProfileSearchConcurrency: 1 });
+  });
+});

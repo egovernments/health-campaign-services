@@ -45,7 +45,8 @@ jest.mock("../utils/genericUtils", () => ({
     throwError: jest.fn(),
 }));
 
-import { localityKeyOf } from "../utils/generatedResourceUtils";
+import { isSameReuseScope, localityKeyOf } from "../utils/generatedResourceUtils";
+import config from "../config";
 
 describe("localityKeyOf", () => {
     it("returns the trimmed locality code when present", () => {
@@ -167,5 +168,61 @@ describe("initializeGenerateAndGetResponse locality scoping", () => {
             (call: any[]) => call[1] === "create-generated-resource-details"
         );
         expect(createCall[0].generatedResource[0].additionalDetails).toEqual({ localityCode: "WARD-1" });
+    });
+});
+
+describe("reuse scope for campaign-wide and per-user types", () => {
+    const BULK = "attendanceRegisterUserBulkMapping";
+    const resource = (localityCode: string | undefined, createdBy: string) => ({
+        additionalDetails: localityCode ? { localityCode } : {},
+        auditDetails: { createdBy },
+    });
+    const setScopes = (campaignWideTypes: string[], reusePerUserTypes: string[]) => {
+        (config as any).generatedResource = { campaignWideTypes, reusePerUserTypes };
+    };
+
+    afterEach(() => {
+        delete (config as any).generatedResource;
+        jest.clearAllMocks();
+    });
+
+    it("keeps per-locality scope when the type is not listed", () => {
+        setScopes([], []);
+        expect(isSameReuseScope(resource("WARD-1", "u1"), BULK, "WARD-1", "u2")).toBe(true);
+        expect(isSameReuseScope(resource("WARD-2", "u1"), BULK, "WARD-1", "u1")).toBe(false);
+    });
+
+    it("ignores locality for campaign-wide types", () => {
+        setScopes([BULK], []);
+        expect(isSameReuseScope(resource("WARD-2", "u1"), BULK, "WARD-1", "u2")).toBe(true);
+        expect(isSameReuseScope(resource(undefined, "u1"), BULK, "WARD-1", "u2")).toBe(true);
+        expect(isSameReuseScope(resource("WARD-2", "u1"), "user", "WARD-1", "u1")).toBe(false);
+    });
+
+    it("requires the same creator for per-user types", () => {
+        setScopes([BULK], [BULK]);
+        expect(isSameReuseScope(resource("WARD-2", "u1"), BULK, "WARD-1", "u1")).toBe(true);
+        expect(isSameReuseScope(resource("WARD-1", "u2"), BULK, "WARD-1", "u1")).toBe(false);
+    });
+
+    it("expires the requester's campaign-wide rows of any locality and leaves other users' rows alone", async () => {
+        setScopes([BULK], [BULK]);
+        const { initializeGenerateAndGetResponse } = require("../utils/sheetManageUtils");
+        const { searchAllGeneratedResources } = require("../utils/genericUtils");
+        const { produceModifiedMessages } = require("../kafka/Producer");
+        const row = (id: string, status: string, localityCode: string, createdBy: string) => ({
+            id, status, additionalDetails: { localityCode },
+            auditDetails: { createdTime: 1, lastModifiedTime: 1, createdBy, lastModifiedBy: createdBy },
+        });
+        searchAllGeneratedResources.mockImplementation(async (query: any) =>
+            query.status === "completed"
+                ? [row("mine-loc1", "completed", "WARD-1", "user-1"), row("mine-loc2", "completed", "WARD-2", "user-1")]
+                : [row("other-user", "inprogress", "WARD-2", "user-2")]
+        );
+
+        await initializeGenerateAndGetResponse("bednet", BULK, "ADMIN", "cmp-1", "user-1", "en_IN", {}, { localityCode: "WARD-3" });
+
+        const updateCall = produceModifiedMessages.mock.calls.find((call: any[]) => call[1] === "update-generated-resource-details");
+        expect(updateCall[0].generatedResource.map((resource: any) => resource.id)).toEqual(["mine-loc1", "mine-loc2"]);
     });
 });

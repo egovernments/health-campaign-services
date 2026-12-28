@@ -158,6 +158,8 @@ describe("downloadDataService bulk attendance reuse behavior", () => {
         mockConfig.generatedResource.downloadWaitTimeoutMs = 300000;
         mockConfig.generatedResource.staleInProgressThresholdMs = 300000;
         mockConfig.generatedResource.statusPollIntervalMs = 1000;
+        (mockConfig.generatedResource as any).campaignWideTypes = [];
+        (mockConfig.generatedResource as any).reusePerUserTypes = [];
         mockSearchGeneratedResources.mockResolvedValue([]);
         mockSearchAllGeneratedResources.mockResolvedValue([]);
     });
@@ -433,6 +435,52 @@ describe("downloadDataService bulk attendance reuse behavior", () => {
 
             expect(mockGenerateTemplateDataService).toHaveBeenCalledTimes(1);
             expect(result).toEqual([COMPLETED_NEW_RESOURCE]);
+        });
+    });
+
+    describe("campaign-wide and per-user reuse scope", () => {
+        const runningJob = (localityCode: string, createdBy: string) => ({
+            ...NEW_RESOURCE,
+            id: `running-${localityCode}-${createdBy}`,
+            additionalDetails: { localityCode },
+            auditDetails: { createdTime: Date.now(), lastModifiedTime: Date.now(), createdBy, lastModifiedBy: createdBy },
+        });
+
+        it("reuses the requester's job from another locality when the type is campaign-wide", async () => {
+            (mockConfig.generatedResource as any).campaignWideTypes = ["attendanceRegisterUserBulkMapping"];
+            (mockConfig.generatedResource as any).reusePerUserTypes = ["attendanceRegisterUserBulkMapping"];
+            const running = runningJob("loc-2", "user-1");
+            const finished = { ...running, status: "completed", fileStoreid: "shared-file" };
+            mockSearchAllGeneratedResources.mockResolvedValue([running]);
+            mockSearchGeneratedResources.mockResolvedValue([finished]);
+
+            const result = await downloadDataService(buildRequest());
+
+            expect(mockGenerateTemplateDataService).not.toHaveBeenCalled();
+            expect(result).toEqual([finished]);
+        });
+
+        it("does not reuse another user's job for a per-user type", async () => {
+            (mockConfig.generatedResource as any).campaignWideTypes = ["attendanceRegisterUserBulkMapping"];
+            (mockConfig.generatedResource as any).reusePerUserTypes = ["attendanceRegisterUserBulkMapping"];
+            mockSearchAllGeneratedResources.mockResolvedValue([runningJob("loc-1", "user-2")]);
+            mockSearchGeneratedResources.mockResolvedValue([COMPLETED_NEW_RESOURCE]);
+            mockGenerateTemplateDataService.mockResolvedValue(NEW_RESOURCE);
+
+            const result = await downloadDataService(buildRequest());
+
+            expect(mockGenerateTemplateDataService).toHaveBeenCalledTimes(1);
+            expect(result).toEqual([COMPLETED_NEW_RESOURCE]);
+        });
+
+        it("keeps per-locality reuse when the type is not listed", async () => {
+            mockSearchAllGeneratedResources.mockResolvedValue([runningJob("loc-2", "user-1")]);
+            mockSearchGeneratedResources.mockResolvedValue([COMPLETED_NEW_RESOURCE]);
+            mockGenerateTemplateDataService.mockResolvedValue(NEW_RESOURCE);
+
+            await downloadDataService(buildRequest());
+
+            expect(mockGenerateTemplateDataService).toHaveBeenCalledTimes(1);
         });
     });
 });

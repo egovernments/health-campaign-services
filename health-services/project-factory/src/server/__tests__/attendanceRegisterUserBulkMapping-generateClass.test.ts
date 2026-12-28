@@ -14,6 +14,7 @@ const mockConfig = {
         hrmsParallelSearchLimit: 100
     },
     appTimezone: "UTC",
+    attendanceBulkMapping: { roleSource: "hrms", individualProfileSearchBatchSize: 100, individualProfileSearchConcurrency: 1 },
     attendanceRegister: {
         registerSearchPageLimit: 200,
         registerSearchReferenceIdChunkSize: 100

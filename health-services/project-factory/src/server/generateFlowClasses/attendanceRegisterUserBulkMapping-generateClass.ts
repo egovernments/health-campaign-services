@@ -12,7 +12,6 @@ import { httpRequest } from "../utils/request";
 import { decrypt } from "../utils/cryptUtils";
 import { AttendanceBoundaryFilter, AttendanceSheetConfig, parseDateValueToEpoch, resolveAttendanceSheetConfig, resolveCampaignDefaultSheetDates, resolvePrefillUnmappedRows } from "../utils/attendanceRegisterUserBulkMappingUtils";
 
-const INDIVIDUAL_SEARCH_BATCH_SIZE = 100;
 const MAX_ROLE_COLUMNS = 5;
 const ATTENDEE_DATA_TYPE = "attendanceRegisterAttendee";
 const USER_DATA_TYPE = "user";
@@ -93,6 +92,8 @@ interface AttendanceStaffRow {
 interface IndividualProfile {
     displayName: string;
     username: string;
+    userType: string;
+    roleCodes: string[];
 }
 
 type BulkRow = Record<string, string>;
@@ -513,7 +514,8 @@ export class TemplateClass {
             tenantId,
             Array.from(personIds),
             requestInfo,
-            narrowHrmsLookup
+            narrowHrmsLookup,
+            profiles
         ));
 
         for (const register of registers) {
@@ -860,45 +862,67 @@ export class TemplateClass {
             return allowedCodes;
         };
 
+        const registerCount = registers.length;
+        const eligibleUsers: Array<{ rawData: Record<string, unknown>; personId: string; sheetName: string }> = [];
+        const eligibleIndexesBySheet = new Map<string, Map<string, number[]>>();
+        for (const userEntry of normalizedCampaignUsers) {
+            campaignUserRowsSeen += registerCount;
+            if (userEntry?.isDeleted) {
+                skippedDeletedRows += registerCount;
+                continue;
+            }
+            const rawData = this.asRecord(userEntry?.data);
+            if (!rawData) {
+                skippedMissingRawData += registerCount;
+                continue;
+            }
+            const personId = this.personIdentity(rawData, "__unknown__");
+            if (personId === "__unknown__") {
+                skippedUnknownPerson += registerCount;
+                continue;
+            }
+            const sheetName = this.classifyCampaignUserToSheet(rawData, sheetConfig.roleSets);
+            if (!sheetName) {
+                skippedUnclassifiedRole += registerCount;
+                continue;
+            }
+            const boundaryCode = this.firstNonBlank(
+                this.asText(rawData[BOUNDARY_CODE_MANDATORY_COLUMN]),
+                this.asText(rawData[BOUNDARY_CODE_COLUMN])
+            );
+            if (!boundaryCode) {
+                skippedMissingBoundaryCode += registerCount;
+                continue;
+            }
+            const indexesByBoundary = eligibleIndexesBySheet.get(sheetName) || new Map<string, number[]>();
+            eligibleIndexesBySheet.set(sheetName, indexesByBoundary);
+            const indexes = indexesByBoundary.get(boundaryCode) || [];
+            indexesByBoundary.set(boundaryCode, indexes);
+            indexes.push(eligibleUsers.length);
+            eligibleUsers.push({ rawData, personId, sheetName });
+        }
+
         for (const register of registers) {
             const registerKey = this.registerIdentity(register);
-            for (const userEntry of normalizedCampaignUsers) {
-                campaignUserRowsSeen++;
-                if (userEntry?.isDeleted) {
-                    skippedDeletedRows++;
-                    continue;
-                }
-                const rawData = this.asRecord(userEntry?.data);
-                if (!rawData) {
-                    skippedMissingRawData++;
-                    continue;
-                }
-
-                const personId = this.personIdentity(rawData, "__unknown__");
-                if (personId === "__unknown__") {
-                    skippedUnknownPerson++;
-                    continue;
-                }
-
-                const sheetName = this.classifyCampaignUserToSheet(rawData, sheetConfig.roleSets);
-                if (!sheetName) {
-                    skippedUnclassifiedRole++;
-                    continue;
-                }
-                const boundaryCode = this.firstNonBlank(
-                    this.asText(rawData[BOUNDARY_CODE_MANDATORY_COLUMN]),
-                    this.asText(rawData[BOUNDARY_CODE_COLUMN])
-                );
-                if (!boundaryCode) {
-                    skippedMissingBoundaryCode++;
-                    continue;
-                }
+            const matchedIndexes: number[] = [];
+            for (const [sheetName, indexesByBoundary] of eligibleIndexesBySheet) {
                 const allowedCodes = await getAllowedCodes(sheetName, register.localityCode);
-                if (!allowedCodes.has(boundaryCode)) {
-                    skippedBoundaryMismatch++;
-                    continue;
+                if (allowedCodes.size < indexesByBoundary.size) {
+                    for (const code of allowedCodes) {
+                        const indexes = indexesByBoundary.get(code);
+                        if (indexes) matchedIndexes.push(...indexes);
+                    }
+                } else {
+                    for (const [code, indexes] of indexesByBoundary) {
+                        if (allowedCodes.has(code)) matchedIndexes.push(...indexes);
+                    }
                 }
+            }
+            matchedIndexes.sort((a, b) => a - b);
+            skippedBoundaryMismatch += eligibleUsers.length - matchedIndexes.length;
 
+            for (const index of matchedIndexes) {
+                const { rawData, personId, sheetName } = eligibleUsers[index];
                 const dedupeKey = `${registerKey}::${sheetName}::${personId}`;
                 const row = this.buildCampaignUserRow(
                     register,
@@ -2017,8 +2041,14 @@ export class TemplateClass {
         const useFallbackProbe = config.paths.healthIndividualSearch !== fallbackPath;
         const RequestInfo = requestInfo || {};
 
-        for (let offset = 0; offset < ids.length; offset += INDIVIDUAL_SEARCH_BATCH_SIZE) {
-            const batch = ids.slice(offset, offset + INDIVIDUAL_SEARCH_BATCH_SIZE);
+        const batchSize = config.attendanceBulkMapping.individualProfileSearchBatchSize;
+        const concurrency = config.attendanceBulkMapping.individualProfileSearchConcurrency;
+        const batches: string[][] = [];
+        for (let offset = 0; offset < ids.length; offset += batchSize) {
+            batches.push(ids.slice(offset, offset + batchSize));
+        }
+
+        const searchBatch = async (batch: string[]): Promise<any[]> => {
             const payload = { RequestInfo, Individual: { id: batch } };
             const params = {
                 tenantId,
@@ -2027,23 +2057,32 @@ export class TemplateClass {
             };
 
             const primary = await httpRequest(primaryUrl, payload, params, "post", "", undefined, false, false, true);
-            let individuals = Array.isArray(primary?.Individual) ? primary.Individual : [];
-
+            const individuals = Array.isArray(primary?.Individual) ? primary.Individual : [];
             if (individuals.length === 0 && useFallbackProbe) {
                 const legacy = await httpRequest(fallbackUrl, payload, params, "post", "", undefined, false, false, true);
-                individuals = Array.isArray(legacy?.Individual) ? legacy.Individual : [];
+                return Array.isArray(legacy?.Individual) ? legacy.Individual : [];
             }
+            return individuals;
+        };
 
-            for (const item of individuals) {
-                const individualId = this.asText(item?.id);
-                if (!individualId) continue;
-                profiles.set(individualId, {
-                    displayName: this.displayNameFromIndividual(item),
-                    username: this.firstNonBlank(
-                        this.asText(item?.userDetails?.username),
-                        this.asText(item?.username)
-                    )
-                });
+        for (let index = 0; index < batches.length; index += concurrency) {
+            const results = await Promise.all(batches.slice(index, index + concurrency).map(searchBatch));
+            for (const individuals of results) {
+                for (const item of individuals) {
+                    const individualId = this.asText(item?.id);
+                    if (!individualId) continue;
+                    profiles.set(individualId, {
+                        displayName: this.displayNameFromIndividual(item),
+                        username: this.firstNonBlank(
+                            this.asText(item?.userDetails?.username),
+                            this.asText(item?.username)
+                        ),
+                        userType: this.asText(item?.userDetails?.userType).toUpperCase(),
+                        roleCodes: Array.isArray(item?.userDetails?.roles)
+                            ? item.userDetails.roles.map((role: any) => this.asText(role?.code).toUpperCase()).filter(Boolean)
+                            : []
+                    });
+                }
             }
         }
 
@@ -2055,7 +2094,8 @@ export class TemplateClass {
         tenantId: string,
         neededIndividualIds: string[],
         requestInfo: RequestInfo | undefined,
-        narrowHrmsLookup: boolean
+        narrowHrmsLookup: boolean,
+        profiles: Map<string, IndividualProfile> = new Map()
     ): Promise<Map<string, string[]>> {
         const neededIds = new Set(
             neededIndividualIds.map((id) => this.asText(id)).filter(Boolean)
@@ -2105,13 +2145,23 @@ export class TemplateClass {
             + `hrmsUsernames=${unresolvedIndividualIds.length ? hrmsUsernames.length : 0} narrowed=${narrowHrmsLookup}`
         );
         if (unresolvedIndividualIds.length && hrmsUsernames.length) {
-            const rolesFromHrms = await timeStep(`hrms-role-lookup usernames=${hrmsUsernames.length}`, () => this.fetchRoleCodesByIndividualIdViaHrms(
-                tenantId,
-                hrmsUsernames,
-                requestInfo
-            ));
+            const roleSource = config.attendanceBulkMapping.roleSource;
+            const rolesFromIndividuals = roleSource === "hrms"
+                ? new Map<string, string[]>()
+                : this.roleCodesFromIndividualProfiles(profiles, new Set(hrmsUsernames));
+            const rolesFromHrms = roleSource === "individual"
+                ? new Map<string, string[]>()
+                : await timeStep(`hrms-role-lookup usernames=${hrmsUsernames.length}`, () => this.fetchRoleCodesByIndividualIdViaHrms(
+                    tenantId,
+                    hrmsUsernames,
+                    requestInfo
+                ));
+            if (roleSource === "compare") {
+                this.logRoleSourceComparison(unresolvedIndividualIds, rolesFromHrms, rolesFromIndividuals);
+            }
+            const resolvedRoles = roleSource === "individual" ? rolesFromIndividuals : rolesFromHrms;
             for (const unresolvedIndividualId of unresolvedIndividualIds) {
-                const resolvedRoleCodes = rolesFromHrms.get(unresolvedIndividualId);
+                const resolvedRoleCodes = resolvedRoles.get(unresolvedIndividualId);
                 if (!resolvedRoleCodes?.length) continue;
                 const existing = roleCodesByIndividualId.get(unresolvedIndividualId) || new Set<string>();
                 for (const roleCode of resolvedRoleCodes) existing.add(roleCode);
@@ -2122,6 +2172,40 @@ export class TemplateClass {
         return new Map<string, string[]>(
             Array.from(roleCodesByIndividualId.entries()).map(([individualId, codes]) => [individualId, Array.from(codes)])
         );
+    }
+
+    /** Same answer HRMS gives through its individual-service backend: roles of EMPLOYEE individuals whose username HRMS would have been asked for, keyed by individual id. */
+    private static roleCodesFromIndividualProfiles(
+        profiles: Map<string, IndividualProfile>,
+        usernames: Set<string>
+    ): Map<string, string[]> {
+        const roleCodesByIndividualId = new Map<string, string[]>();
+        for (const [individualId, profile] of profiles) {
+            if (profile.userType !== "EMPLOYEE" || !usernames.has(profile.username)) continue;
+            const roleCodes = Array.from(new Set(profile.roleCodes));
+            if (roleCodes.length) roleCodesByIndividualId.set(individualId, roleCodes);
+        }
+        return roleCodesByIndividualId;
+    }
+
+    private static logRoleSourceComparison(
+        individualIds: string[],
+        rolesFromHrms: Map<string, string[]>,
+        rolesFromIndividuals: Map<string, string[]>
+    ): void {
+        const normalise = (codes: string[] | undefined) => Array.from(new Set(codes || [])).sort().join(",");
+        const mismatches = individualIds.filter((id) => normalise(rolesFromHrms.get(id)) !== normalise(rolesFromIndividuals.get(id)));
+        this.logBulkTrace("role-source-comparison", {
+            compared: individualIds.length,
+            resolvedByHrms: individualIds.filter((id) => rolesFromHrms.has(id)).length,
+            resolvedByIndividual: individualIds.filter((id) => rolesFromIndividuals.has(id)).length,
+            mismatchCount: mismatches.length,
+            mismatchSamples: mismatches.slice(0, 20).map((id) => ({
+                individualId: id,
+                hrms: normalise(rolesFromHrms.get(id)),
+                individual: normalise(rolesFromIndividuals.get(id)),
+            })),
+        });
     }
 
     /**
