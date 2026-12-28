@@ -17,11 +17,12 @@ on:
         options:
           - master
           - develop
+          - customize-2.1/project-factory-prod-bulkmapping
           - feature/bank-validation-mdms
+          - HCMPRE-4821-bank-validation-mdms
           - HCMPRE-2820-individual-drop-password
           - airflow-analysis
           - airflow-godeep
-          - customize-2.1/project-factory-prod-bulkmapping
           - HCMPRE-4812-facility-name-validation
           - security/report-blob-sas
           - security/add-blob-report-sas
@@ -214,7 +215,6 @@ on:
           - analytics-es8-auth
           - master-impel-dump
           - HDDF-1277
-          - empty-task-downsync
       all_services:
         description: "Build ALL services from build-config.yml (ignores the Service pick)"
         required: false
