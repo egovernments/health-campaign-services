@@ -13,7 +13,8 @@ import { httpRequest } from "../utils/request";
 import { decrypt, encrypt } from "../utils/cryptUtils";
 import { validateResourceDetailsBeforeProcess } from "../utils/sheetManageUtils";
 import { WorkerData, WorkerRegistryRecord, createOrUpdateWorkers, searchWorkersByIds } from "../utils/workerRegistryUtils";
-import { validatePaymentFields } from "../utils/paymentValidationUtils";
+import { getPaymentFieldRules, validatePaymentFields } from "../utils/paymentValidationUtils";
+import { TenantId } from "../config/models/brandedTypes";
 import { fetchExistingUsersByPhone, normalizeNameForCompare, waitForIndividualsSearchable, partitionWorkersByIndividualSearchability, type CampaignRecord } from "../utils/userBatchHandler";
 
 /** One user-creation batch buffered for lagged worker finalization (worker create + persist run `workerCreateBatchLag` batches later). */
@@ -393,8 +394,9 @@ export class TemplateClass {
         if (!workerDataList.length) return;
 
         // Log warnings for workers with invalid payment fields (don't block — let worker-registry be the hard gate)
+        const paymentFieldRules = await getPaymentFieldRules(resourceDetails?.tenantId as TenantId);
         workerDataList.forEach(wd => {
-            const result = validatePaymentFields(wd);
+            const result = validatePaymentFields(wd, paymentFieldRules);
             if (!result.valid) {
                 logger.warn(`Worker ${wd.individualId} has payment field issues: ${result.errors.join('; ')}`);
             }
@@ -634,8 +636,9 @@ export class TemplateClass {
                 logger.info(`Successfully created ${successfulUsers.length} users`);
 
                 // Log warnings for workers with invalid payment fields (don't block — let worker-registry be the hard gate)
+                const paymentFieldRules = await getPaymentFieldRules(resourceDetails.tenantId as TenantId);
                 workerDataList.forEach(wd => {
-                    const result = validatePaymentFields(wd);
+                    const result = validatePaymentFields(wd, paymentFieldRules);
                     if (!result.valid) {
                         logger.warn(`Worker ${wd.individualId} has payment field issues: ${result.errors.join('; ')}`);
                     }
