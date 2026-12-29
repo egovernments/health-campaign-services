@@ -18,8 +18,8 @@ import java.util.TreeMap;
 import java.util.stream.Stream;
 
 /**
- * All profiles of the config folder: {@code campaigns.yml}, {@code packs/<pack>/} and
- * {@code countries/<country>/<project type>/}. A folder with mistakes switches off only itself.
+ * All profiles of the config folder: {@code campaign-table.yml}, {@code packs/<pack>/} and
+ * {@code campaigns/<any name>/}, one folder per campaign. A folder with mistakes switches off only itself.
  */
 @Component
 public class ProfileRepository {
@@ -34,14 +34,9 @@ public class ProfileRepository {
 
     public ProfileRepository(ConnectorProperties props, Environment environment, Targets targets) {
         Path root = Path.of(props.configDir()).toAbsolutePath().normalize();
-        campaignTable = ProfileLoader.campaignTable(root.resolve("campaigns.yml"));
-        for (Path folder : profileFolders(root.resolve("countries"))) {
-            String id = folder.getParent().getFileName() + "-" + folder.getFileName();
-            if (profiles.remove(id) != null || broken.containsKey(id)) {
-                broken.put(id, new Broken(null, List.of("two folders give this same id, rename one")));
-                log.error("Profile {} is switched off: two folders give this same id", id);
-                continue;
-            }
+        campaignTable = ProfileLoader.campaignTable(root.resolve("campaign-table.yml"));
+        for (Path folder : profileFolders(root.resolve("campaigns"))) {
+            String id = folder.getFileName().toString();
             ProfileLoader.Result result = ProfileLoader.load(id, root.resolve("packs"), folder, environment::resolveRequiredPlaceholders,
                     targets.types());
             if (result.profile() == null) {
@@ -49,8 +44,8 @@ public class ProfileRepository {
                 log.error("Profile {} is switched off, its config has mistakes: {}", id, result.problems());
             } else {
                 profiles.put(id, result.profile());
-                log.info("Profile {} loaded ({}): {} indicators, {} boundaries", id,
-                        result.profile().enabled() ? "enabled" : "disabled", result.profile().indicators().size(),
+                log.info("Profile {} loaded ({}): campaign {}, {} indicators, {} boundaries", id,
+                        result.profile().enabled() ? "enabled" : "disabled", result.profile().campaignNumber(), result.profile().codes().size(),
                         result.profile().boundaries().size());
             }
         }
@@ -77,11 +72,11 @@ public class ProfileRepository {
         return campaignTable;
     }
 
-    private static List<Path> profileFolders(Path countries) {
-        try (Stream<Path> found = Files.find(countries, 3, (p, a) -> p.endsWith(ProfileLoader.PROFILE))) {
-            return found.map(Path::getParent).filter(p -> p.getParent().getParent().equals(countries)).sorted().toList();
+    private static List<Path> profileFolders(Path campaigns) {
+        try (Stream<Path> found = Files.find(campaigns, 2, (p, a) -> p.endsWith(ProfileLoader.PROFILE))) {
+            return found.map(Path::getParent).filter(p -> p.getParent().equals(campaigns)).sorted().toList();
         } catch (IOException e) {
-            throw new UncheckedIOException("Can't read the config folder " + countries, e);
+            throw new UncheckedIOException("Can't read the config folder " + campaigns, e);
         }
     }
 }

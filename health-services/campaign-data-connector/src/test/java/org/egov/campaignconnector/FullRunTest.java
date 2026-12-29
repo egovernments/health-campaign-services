@@ -126,7 +126,7 @@ class FullRunTest {
 
     @Test
     void oneCycleKeepsTheRunningTotalOfTheEarlierOnes() {
-        call("one", HttpMethod.POST, "/runs", Map.of("profileId", "one-visits", "campaignNumber", "C1", "mode", "LIVE", "buckets", List.of("2")));
+        call("one", HttpMethod.POST, "/runs", Map.of("profileId", "one", "mode", "LIVE", "buckets", List.of("2")));
         finished("one", id(call("one", HttpMethod.GET, "/runs", null).path(0)));
         assertThat(dhis2.stored).isEqualTo(CYCLE_2);
     }
@@ -174,7 +174,7 @@ class FullRunTest {
         dhis2.reset();
         dhis2.failFromLivePost = 2;
         JsonNode failed = run("one", "LIVE");
-        call("one", HttpMethod.POST, "/profiles/one-visits/campaigns/C1/pause", Map.of("pausedBy", "tester"));
+        call("one", HttpMethod.POST, "/profiles/one/pause", Map.of("pausedBy", "tester"));
         assertThat(call("one", HttpMethod.POST, "/runs/" + id(failed) + "/retry", null).toString()).contains("NOT_ALLOWED", "paused");
         assertThat(dhis2.stored).hasSize(5);
     }
@@ -201,7 +201,7 @@ class FullRunTest {
     @Test
     void badFacilitiesAreLeftOutAndTheRestIsSentAndCanBeUndone() {
         dhis2.rejectedOrgUnit = "OrgUnitTn02";
-        JsonNode run = call("one", HttpMethod.POST, "/runs", Map.of("profileId", "four-visits", "campaignNumber", "C1", "mode", "LIVE"));
+        JsonNode run = call("one", HttpMethod.POST, "/runs", Map.of("profileId", "four", "mode", "LIVE"));
         run = finished("one", id(run));
         assertThat(run.path("status").asString()).as(run.toString()).isEqualTo("COMPLETED_WITH_ISSUES");
         // T1 breaks a rule in cycle 1, and DHIS2 doesn't know T2
@@ -249,7 +249,7 @@ class FullRunTest {
     void badInputGetsTheUsualErrorFormat() {
         assertThat(call("one", HttpMethod.POST, "/runs", request("LIFE")).toString()).contains("Errors", "BAD_REQUEST");
         assertThat(call("one", HttpMethod.GET, "/runs?limit=many", null).toString()).contains("Errors", "BAD_REQUEST");
-        assertThat(call("one", HttpMethod.POST, "/profiles/one-visits/campaigns/C1/pause", Map.of("pausedBy", "x".repeat(129))).toString())
+        assertThat(call("one", HttpMethod.POST, "/profiles/one/pause", Map.of("pausedBy", "x".repeat(129))).toString())
                 .contains("Errors", "at most 128");
         JsonNode run = run("one", "PREVIEW");
         assertThat(call("one", HttpMethod.GET, "/runs/" + id(run) + "/values?offset=-1", null)).hasSize(12);
@@ -257,14 +257,14 @@ class FullRunTest {
 
     @Test
     void anUnknownCycleIsNoticed() {
-        JsonNode run = call("one", HttpMethod.POST, "/runs", Map.of("profileId", "one-visits", "campaignNumber", "C1", "mode", "PREVIEW", "buckets", List.of("99")));
+        JsonNode run = call("one", HttpMethod.POST, "/runs", Map.of("profileId", "one", "mode", "PREVIEW", "buckets", List.of("99")));
         finished("one", id(run));
         assertThat(texts(call("one", HttpMethod.GET, "/runs/" + id(run) + "/issues", null), "reason")).contains("NO_DATA");
     }
 
     @Test
     void onlyOneRunPerCampaignUnlessThePodDied() {
-        String insert = "INSERT INTO eg_campaign_sync_run VALUES ('old', 'one', 'one-visits', 'C1', 'X', 'LIVE', 'RUNNING', '', NULL, NULL, NULL, ?, ?)";
+        String insert = "INSERT INTO eg_campaign_sync_run VALUES ('old', 'one', 'one', 'C1', 'X', 'LIVE', 'RUNNING', '', NULL, NULL, NULL, ?, ?)";
         long now = System.currentTimeMillis(), hourAgo = now - 3_600_000;
         db.sql(insert).params(now, now).update();
         assertThat(call("one", HttpMethod.POST, "/runs", request("PREVIEW")).toString()).contains("ALREADY_RUNNING");
@@ -275,7 +275,7 @@ class FullRunTest {
 
     @Test
     void theScheduleSendsEveryCampaignOnceUnlessItIsPaused() {
-        String pause = "/profiles/one-visits/campaigns/C1/pause";
+        String pause = "/profiles/one/pause";
         call("one", HttpMethod.POST, pause, Map.of("pausedBy", "tester"));
         assertThat(call("one", HttpMethod.POST, "/runs/due", null)).isEmpty();
         assertThat(call("one", HttpMethod.POST, "/runs", request("LIVE")).toString()).contains("NOT_ALLOWED", "paused");
@@ -292,7 +292,45 @@ class FullRunTest {
     }
 
     @Test
-    void aSecondCountryWorksWithConfigOnly() {
+    void theCheckShowsThePeriodsOfTheCampaign() {
+        assertThat(call("one", HttpMethod.GET, "/profiles/one/check", null).path("campaign").path("periods").toString())
+                .isEqualTo("{\"1\":\"202606\",\"2\":\"202607\"}");
+    }
+
+    @Test
+    void campaignsNeverOverwriteEachOther() {
+        run("one", "LIVE");
+        Map<String, String> before = Map.copyOf(dhis2.stored);
+
+        // same system, town, month and indicator: refused, and seen already in the preview
+        assertThat(finished("one", start("five", "PREVIEW")).path("summary").path("wouldOverwrite").toString()).isEqualTo("[\"C1\"]");
+        String refused = start("five", "LIVE");
+        assertThat(finished("one", refused).path("error").asString()).contains("Nothing was sent", "values of campaign C1");
+        assertThat(dhis2.stored).isEqualTo(before);
+
+        // with its own code for the campaign both are kept, and undoing one leaves the other
+        String own = start("six", "LIVE");
+        assertThat(finished("one", own).path("status").asString()).isEqualTo("COMPLETED");
+        assertThat(dhis2.stored).containsAllEntriesOf(before).containsEntry("DataElem001|202606|OrgUnitTn01|CampaignC2x", "1").hasSize(13);
+        call("one", HttpMethod.POST, "/runs/" + own + "/undo", null);
+        assertThat(finished("one", own).path("status").asString()).isEqualTo("UNDONE");
+        assertThat(dhis2.stored).isEqualTo(before);
+    }
+
+    @Test
+    void anUndoneCampaignIsNotInTheWay() {
+        JsonNode first = run("one", "LIVE");
+        call("one", HttpMethod.POST, "/runs/" + id(first) + "/undo", null);
+        finished("one", id(first));
+        assertThat(finished("one", start("five", "LIVE")).path("status").asString()).isEqualTo("COMPLETED");
+    }
+
+    private String start(String profile, String mode) {
+        return id(call("one", HttpMethod.POST, "/runs", Map.of("profileId", profile, "mode", mode)));
+    }
+
+    @Test
+    void aSecondCampaignWorksWithConfigOnly() {
         assertThat(run("two", "LIVE").path("status").asString()).isEqualTo("COMPLETED");
         assertThat(dhis2.stored).isEqualTo(Map.of(
                 "DataElem001|2026W24|OrgUnitAr01", "2", "DataElem002|2026W24|OrgUnitAr01", "1", "DataElem003|2026W24|OrgUnitAr01", "5",
@@ -301,7 +339,7 @@ class FullRunTest {
 
     @Test
     void aSystemThatIsNotDhis2NeedsOnlyConfig() {
-        assertThat(call("two", HttpMethod.GET, "/profiles/three-visits/check", null).path("target").path("answer").asString()).isEqualTo("ok");
+        assertThat(call("two", HttpMethod.GET, "/profiles/three/check", null).path("target").path("answer").asString()).isEqualTo("ok");
         rest.requests.clear();
         JsonNode run = three("LIVE");
         assertThat(run.path("status").asString()).as(run.toString()).isEqualTo("COMPLETED");
@@ -315,7 +353,7 @@ class FullRunTest {
         assertThat(finished("two", id(run)).path("status").asString()).isEqualTo("UNDONE");
         assertThat(rest.stored).isEmpty();
 
-        call("two", HttpMethod.DELETE, "/profiles/three-visits/campaigns/C1/pause", null);
+        call("two", HttpMethod.DELETE, "/profiles/three/pause", null);
         rest.rejected = "DataElem002";
         run = three("LIVE");
         assertThat(run.path("error").asString()).contains("rejected values in the test send");
@@ -324,7 +362,7 @@ class FullRunTest {
     }
 
     private JsonNode three(String mode) {
-        JsonNode run = call("two", HttpMethod.POST, "/runs", Map.of("profileId", "three-visits", "campaignNumber", "C1", "mode", mode));
+        JsonNode run = call("two", HttpMethod.POST, "/runs", Map.of("profileId", "three", "mode", mode));
         return finished("two", id(run));
     }
 
@@ -336,7 +374,7 @@ class FullRunTest {
 
     private static Profile withMaxAge(int hours) {
         Profile p = ProfileLoaderTest.profile("one");
-        return new Profile(p.id(), true, p.tenantId(), p.projectTypes(), p.boundaryField(), p.timeZone(), p.time(), p.target(), p.schedule(),
+        return new Profile(p.id(), true, p.tenantId(), p.campaignNumber(), p.boundaryField(), p.timeZone(), p.time(), p.target(), p.schedule(),
                 new Profile.Checks(true, true, hours), p.cycles(), p.sources(), p.fragments(), p.indicators(), p.rules(), p.boundaries(), p.codes());
     }
 
@@ -345,15 +383,15 @@ class FullRunTest {
         JsonNode run = run("one", "PREVIEW");
         assertThat(call("two", HttpMethod.GET, "/runs/" + id(run), null).toString()).contains("NOT_FOUND");
         assertThat(call("two", HttpMethod.POST, "/runs", request("PREVIEW")).toString()).contains("NOT_FOUND");
-        assertThat(call("one", HttpMethod.GET, "/profiles/one-visits/check", null).path("campaigns").toString()).contains("C1").doesNotContain("C2");
+        assertThat(call("one", HttpMethod.GET, "/profiles/one/check", null).path("campaign").path("found").path("tenantId").asString()).isEqualTo("one");
     }
 
     private static Map<String, Object> request(String mode) {
-        return Map.of("profileId", "one-visits", "campaignNumber", "C1", "mode", mode);
+        return Map.of("profileId", "one", "mode", mode);
     }
 
     private JsonNode run(String tenant, String mode) {
-        JsonNode run = call(tenant, HttpMethod.POST, "/runs", Map.of("profileId", tenant + "-visits", "campaignNumber", "C1", "mode", mode));
+        JsonNode run = call(tenant, HttpMethod.POST, "/runs", Map.of("profileId", tenant, "mode", mode));
         assertThat(run.path("status").asString()).as(run.toString()).isEqualTo("RUNNING");
         return finished(tenant, id(run));
     }

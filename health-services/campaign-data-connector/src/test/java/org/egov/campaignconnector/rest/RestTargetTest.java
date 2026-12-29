@@ -25,7 +25,7 @@ class RestTargetTest {
     }
 
     private static PlacedValue value(String indicator, String code) {
-        return new PlacedValue(new AggregateRow(indicator, "T1", "1", BigDecimal.TEN), new Campaign("one", "C1", "VISIT", LocalDate.EPOCH, null, Map.of()),
+        return new PlacedValue(new AggregateRow(indicator, "T1", "1", BigDecimal.TEN), new Campaign("one", "C1", LocalDate.EPOCH, null, Map.of()),
                 new Code("S1", Map.of("area-name", "North")), new Code(code, Map.of()), "202606", "10");
     }
 

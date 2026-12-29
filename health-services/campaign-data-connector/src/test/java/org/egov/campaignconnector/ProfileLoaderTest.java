@@ -28,20 +28,35 @@ public class ProfileLoaderTest {
     @TempDir
     Path temp;
 
-    public static Profile profile(String country) {
-        ProfileLoader.Result result = ProfileLoader.load(country + "-visits", CONFIG.resolve("packs"),
-                CONFIG.resolve("countries/" + country + "/visits"), s -> s.replace("${TEST_DHIS2_URL}", "http://dhis2"), TARGETS);
+    public static Profile profile(String folder) {
+        ProfileLoader.Result result = ProfileLoader.load(folder, CONFIG.resolve("packs"),
+                CONFIG.resolve("campaigns/" + folder), s -> s.replace("${TEST_DHIS2_URL}", "http://dhis2"), TARGETS);
         assertThat(result.problems()).isEmpty();
         return result.profile();
     }
 
     @Test
-    void countryChangesOnlyWhatDiffersFromThePack() {
+    void aCampaignChangesOnlyWhatDiffersFromThePack() {
         Profile two = profile("two");
-        assertThat(two.indicators().keySet()).containsExactly("VISITS", "VISITED_PEOPLE", "DOSES", "SMALL_OK");
+        assertThat(two.indicators().keySet()).containsExactly("VISITS", "VISITED_PEOPLE", "DOSES");
         assertThat(two.indicators().get("DOSES").filter()).hasToString("{not={result=OK}}");
         assertThat(two.indicators().get("DOSES").measure().field()).isEqualTo("doses");
         assertThat(two.schedule().when()).isEqualTo(Profile.When.MANUAL);
+    }
+
+    @Test
+    void onlyChosenIndicatorsAreCountedAndWhatTheirRulesNeed() {
+        Profile one = profile("one"), five = profile("five");
+        assertThat(one.indicators().keySet()).containsExactly("VISITS", "VISITED_PEOPLE", "DOSES", "NEW_PEOPLE");
+        // five sends only VISITS; the rule on VISITS also needs VISITED_PEOPLE
+        assertThat(five.codes().keySet()).containsExactly("VISITS");
+        assertThat(five.indicators().keySet()).containsExactly("VISITS", "VISITED_PEOPLE");
+        assertThat(five.isChosen("VISITED_PEOPLE")).isFalse();
+    }
+
+    @Test
+    void nothingChosenIsAMistake() throws IOException {
+        assertThat(problemsWith("indicator-mapping.csv", "indicator,bucket,targetCode\n")).containsExactly("indicator-mapping.csv: no indicator is chosen");
     }
 
     @Test
@@ -77,15 +92,15 @@ public class ProfileLoaderTest {
                 .contains("validation-rules.yml", "tpye");
         assertThat(problemsWith("boundary-mapping.csv", "boundaryCode,targetCode\nT1,Same\nT2,Same\n")).singleElement().asString()
                 .contains("boundary-mapping.csv", "two boundaries");
-        String profile = Files.readString(CONFIG.resolve("countries/one/visits/profile.yml"));
-        assertThat(problemsWith("profile.yml", profile.replace(", startFrom: \"2026-01-01\"", ""))).singleElement().asString().contains("startFrom");
+        String profile = Files.readString(CONFIG.resolve("campaigns/one/profile.yml"));
+        assertThat(problemsWith("profile.yml", profile.replace("campaignNumber: C1", ""))).singleElement().asString().contains("campaignNumber is missing");
         assertThat(problemsWith("profile.yml", profile.replace("type: DHIS2", "type: OTHER"))).singleElement().asString().contains("must be one of [DHIS2, REST]");
         assertThat(problemsWith("profile.yml", profile.replace("pack: visits", "pack: ../.."))).singleElement().asString().contains("there is no pack");
     }
 
     @Test
     void reportsMistakesInTheRestFormat() throws IOException {
-        String profile = Files.readString(CONFIG.resolve("countries/three/visits/profile.yml")).replace(", region: \"{boundary.region}\"", "")
+        String profile = Files.readString(CONFIG.resolve("campaigns/three/profile.yml")).replace(", region: \"{boundary.region}\"", "")
                 .replace("${TEST_REST_URL}", "http://rest");
         assertThat(problemsWith("profile.yml", profile.replace("{campaign}", "{campagne}"))).singleElement().asString()
                 .contains("target REST", "item: unknown placeholder {campagne}");
@@ -98,20 +113,23 @@ public class ProfileLoaderTest {
 
     @Test
     void anEmptyEntryIsAMistakeAndNotACrash() throws IOException {
-        String profile = Files.readString(CONFIG.resolve("countries/one/visits/profile.yml"));
-        assertThat(problemsWith("profile.yml", profile.replace("[VISIT]", "[VISIT, null]"))).anyMatch(p -> p.contains("is an entry empty"));
+        assertThat(problemsWith("validation-rules.yml", "rules: { R: { type: AT_MOST, left: [null], right: [VISITS], severity: WARN } }"))
+                .anyMatch(p -> p.contains("is an entry empty"));
     }
 
     @Test
     void theCampaignTableMustBeComplete() throws IOException {
-        Path file = Files.writeString(temp.resolve("campaigns.yml"), "table: t\nlatestOnly: false\ndates: DATE\n");
-        assertThatThrownBy(() -> ProfileLoader.campaignTable(file)).hasMessageContaining("campaigns.yml").hasMessageContaining("are needed");
+        Path file = Files.writeString(temp.resolve("campaign-table.yml"), "table: t\nlatestOnly: false\ndates: DATE\n");
+        assertThatThrownBy(() -> ProfileLoader.campaignTable(file)).hasMessageContaining("campaign-table.yml").hasMessageContaining("are needed");
     }
 
     @Test
     void reportsAMistypedComboColumn() throws IOException {
         assertThat(problemsWith("indicator-mapping.csv", "indicator,bucket,targetCode,categoryOptionCmbo\nVISITS,*,X,Y\n")).singleElement().asString()
                 .contains("unknown column 'categoryOptionCmbo'");
+        String profile = Files.readString(CONFIG.resolve("campaigns/one/profile.yml"));
+        assertThat(problemsWith("profile.yml", profile.replace("chunkSize: 5", "options: { attributeOptionCmbo: X }"))).singleElement().asString()
+                .contains("can only have attributeOptionCombo");
     }
 
     @Test
@@ -123,7 +141,7 @@ public class ProfileLoaderTest {
     private List<String> problemsWith(String file, String content) throws IOException {
         Path folder = temp.resolve("one");
         FileSystemUtils.deleteRecursively(folder);
-        FileSystemUtils.copyRecursively(CONFIG.resolve("countries/one/visits"), folder);
+        FileSystemUtils.copyRecursively(CONFIG.resolve("campaigns/one"), folder);
         Files.writeString(folder.resolve(file), content);
         ProfileLoader.Result result = ProfileLoader.load("x", CONFIG.toAbsolutePath().resolve("packs"), folder, s -> s, TARGETS);
         assertThat(result.profile()).isNull();

@@ -45,10 +45,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 /**
- * Reads one country folder on top of its pack and checks it completely, so a mistake shows at startup and not in a run.
- * Merging: a country entry replaces the pack's settings of the same name one by one; a source's fields and scope are
+ * Reads one campaign folder on top of its pack and checks it completely, so a mistake shows at startup and not in a run.
+ * Merging: a campaign entry replaces the pack's settings of the same name one by one; a source's fields and scope are
  * merged too; an empty entry removes the pack's.
  */
 public final class ProfileLoader {
@@ -90,7 +91,7 @@ public final class ProfileLoader {
         } catch (ConfigException e) {
             loader.problems.add(e.getMessage());
         } catch (RuntimeException e) {
-            // such as an empty entry in a list; one country's mistake must not stop the service
+            // such as an empty entry in a list; one campaign's mistake must not stop the service
             loader.problems.add("can't be used, is an entry empty? " + e);
         }
         return new Result(loader.problems.isEmpty() ? profile : null, loader.problems, loader.tenantId);
@@ -99,9 +100,9 @@ public final class ProfileLoader {
     public static CampaignTable campaignTable(Path file) {
         CampaignTable table = convert(file.getFileName().toString(), tree(file), CampaignTable.class);
         CampaignTable.Fields f = table.fields();
-        if (table.table() == null || table.dates() == null || f == null || f.tenant() == null || f.campaign() == null || f.projectType() == null
+        if (table.table() == null || table.dates() == null || f == null || f.tenant() == null || f.campaign() == null
                 || f.start() == null || f.end() == null) {
-            throw new ConfigException(file.getFileName() + ": table, dates and the fields tenant, campaign, projectType, start and end are needed");
+            throw new ConfigException(file.getFileName() + ": table, dates and the fields tenant, campaign, start and end are needed");
         }
         return table;
     }
@@ -118,8 +119,8 @@ public final class ProfileLoader {
         RulesFile rules = merged(pack, RULES, 2, RulesFile.class);
 
         need(p.tenantId(), "tenantId");
+        need(p.campaignNumber(), "campaignNumber");
         need(p.boundaryField(), "boundaryField");
-        if (p.projectTypes() == null || p.projectTypes().isEmpty()) problems.add(PROFILE + ": projectTypes is missing");
         if (p.time() == null || p.time().bucket() == null || p.time().periodType() == null) {
             problems.add(PROFILE + ": time needs bucket and periodType");
         }
@@ -129,17 +130,30 @@ public final class ProfileLoader {
             problems.add(PROFILE + ": target.type must be one of " + new TreeSet<>(targetTypes.keySet()));
         }
         if (sources.sources() == null || indicators.indicators() == null) {
-            problems.add("no sources or no indicators, in the pack or in the country folder");
+            problems.add("no sources or no indicators, in the pack or in the campaign folder");
         }
         if (!problems.isEmpty()) return null;
 
-        Profile profile = new Profile(id, Boolean.TRUE.equals(p.enabled()), p.tenantId(), Set.copyOf(p.projectTypes()),
-                p.boundaryField(), attempt(PROFILE, () -> ZoneId.of(or(p.timeZone(), "UTC"))),
+        Profile profile = new Profile(id, Boolean.TRUE.equals(p.enabled()), p.tenantId(), p.campaignNumber(), p.boundaryField(),
+                attempt(PROFILE, () -> ZoneId.of(or(p.timeZone(), "UTC"))),
                 new Time(p.time().bucket(), p.time().periodType()), destination(p), schedule(p), checks(p), cycles(p),
                 sources(sources), or(indicators.fragments(), Map.of()), indicators(indicators), rules(rules),
                 boundaries(), codes());
         if (problems.isEmpty()) crossCheck(profile);
-        return profile;
+        return problems.isEmpty() ? onlyChosen(profile) : null;
+    }
+
+    /** Drops what the campaign didn't choose, so a table that only an unused indicator needs is never read. */
+    private static Profile onlyChosen(Profile p) {
+        List<Rule> rules = p.rules().stream().filter(r -> p.codes().keySet().stream().anyMatch(k -> uses(r, k))).toList();
+        Map<String, Indicator> indicators = new LinkedHashMap<>(p.indicators());
+        indicators.keySet().removeIf(k -> !p.isChosen(k) && rules.stream().noneMatch(r -> uses(r, k)));
+        return new Profile(p.id(), p.enabled(), p.tenantId(), p.campaignNumber(), p.boundaryField(), p.timeZone(), p.time(), p.target(), p.schedule(),
+                p.checks(), p.cycles(), p.sources(), p.fragments(), indicators, rules, p.boundaries(), p.codes());
+    }
+
+    private static boolean uses(Rule rule, String indicator) {
+        return Stream.concat(rule.left().stream(), rule.right().stream()).anyMatch(name -> RuleValidator.matches(name, indicator));
     }
 
     private Destination destination(ProfileFile p) {
@@ -152,13 +166,9 @@ public final class ProfileLoader {
 
     private Schedule schedule(ProfileFile p) {
         ConfigFiles.ScheduleFile s = p.schedule();
-        if (s == null || s.when() == null || s.when() == When.MANUAL) return new Schedule(When.MANUAL, 0, null, Set.of());
-        if (s.startFrom() == null) {
-            // without it, switching a country on would send every old campaign it ever had
-            problems.add(PROFILE + ": schedule.startFrom is needed when sending is automatic");
-        }
+        if (s == null || s.when() == null || s.when() == When.MANUAL) return new Schedule(When.MANUAL, 0);
         if (or(s.graceDays(), 0) < 0) problems.add(PROFILE + ": schedule.graceDays can't be negative");
-        return new Schedule(s.when(), or(s.graceDays(), 0), date(s.startFrom()), Set.copyOf(or(s.excludeCampaigns(), List.of())));
+        return new Schedule(s.when(), or(s.graceDays(), 0));
     }
 
     private static Checks checks(ProfileFile p) {
@@ -166,15 +176,11 @@ public final class ProfileLoader {
         return new Checks(or(c.blockOnError(), true), or(c.zeroFill(), true), c.maxDataAgeHours());
     }
 
-    private Map<String, Map<Integer, Campaign.Window>> cycles(ProfileFile p) {
-        Map<String, Map<Integer, Campaign.Window>> out = new LinkedHashMap<>();
-        or(p.cycles(), Map.<String, Map<Integer, ConfigFiles.WindowFile>>of()).forEach((campaign, cycles) -> {
-            Map<Integer, Campaign.Window> windows = new LinkedHashMap<>();
-            cycles.forEach((cycle, w) -> {
-                if (w == null || w.start() == null) problems.add(PROFILE + ": cycle " + cycle + " of " + campaign + " has no start");
-                else windows.put(cycle, new Campaign.Window(date(w.start()), date(w.end())));
-            });
-            out.put(campaign, windows);
+    private Map<Integer, Campaign.Window> cycles(ProfileFile p) {
+        Map<Integer, Campaign.Window> out = new LinkedHashMap<>();
+        or(p.cycles(), Map.<Integer, ConfigFiles.WindowFile>of()).forEach((cycle, w) -> {
+            if (w == null || w.start() == null) problems.add(PROFILE + ": cycle " + cycle + " has no start");
+            else out.put(cycle, new Campaign.Window(date(w.start()), date(w.end())));
         });
         return out;
     }
@@ -202,7 +208,7 @@ public final class ProfileLoader {
             if (measure.type() == null || (measure.type() != MeasureType.COUNT) == (measure.field() == null)) {
                 problems.add(INDICATORS + ": " + key + ": COUNT takes no field; SUM, DISTINCT and MERGE need one");
             }
-            out.put(key, new Indicator(key, or(i.name(), key), i.source(), i.filter(), measure, or(i.push(), true),
+            out.put(key, new Indicator(key, or(i.name(), key), i.source(), i.filter(), measure,
                     Boolean.TRUE.equals(i.cumulative())));
         });
         return out;
@@ -238,10 +244,11 @@ public final class ProfileLoader {
     private Map<String, Map<String, List<Code>>> codes() {
         Map<String, Map<String, List<Code>>> out = new LinkedHashMap<>();
         for (Map<String, String> row : csv(CODES, "indicator", "bucket", TARGET_CODE)) {
-            if (row.get(TARGET_CODE).isEmpty()) continue;
-            out.computeIfAbsent(row.get("indicator"), k -> new LinkedHashMap<>())
-                    .computeIfAbsent(row.get("bucket").isEmpty() ? "*" : row.get("bucket"), k -> new ArrayList<>()).add(code(row));
+            // chosen but without a code yet: it is counted, and reported as NO_INDICATOR_CODE
+            Map<String, List<Code>> byBucket = out.computeIfAbsent(row.get("indicator"), k -> new LinkedHashMap<>());
+            if (!row.get(TARGET_CODE).isEmpty()) byBucket.computeIfAbsent(row.get("bucket").isEmpty() ? "*" : row.get("bucket"), k -> new ArrayList<>()).add(code(row));
         }
+        if (out.isEmpty() && problems.isEmpty()) problems.add(CODES + ": no indicator is chosen");
         return out;
     }
 

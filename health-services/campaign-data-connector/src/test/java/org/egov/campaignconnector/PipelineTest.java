@@ -24,7 +24,7 @@ class PipelineTest {
     }
 
     private static Indicator indicator(String key, boolean cumulative) {
-        return new Indicator(key, key, "s", null, null, true, cumulative);
+        return new Indicator(key, key, "s", null, null, cumulative);
     }
 
     @Test

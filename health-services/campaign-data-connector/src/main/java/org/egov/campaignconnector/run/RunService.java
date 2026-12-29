@@ -2,7 +2,6 @@ package org.egov.campaignconnector.run;
 
 import jakarta.annotation.PreDestroy;
 import org.egov.campaignconnector.config.Profile;
-import org.egov.campaignconnector.config.Profile.Indicator;
 import org.egov.campaignconnector.config.Profile.OnConflict;
 import org.egov.campaignconnector.config.ProfileRepository;
 import org.egov.campaignconnector.model.AggregateRow;
@@ -64,7 +63,7 @@ public class RunService {
     private final IndicatorReader reader;
     private final Targets targets;
     private final RunStore store;
-    // few at a time, to go easy on ClickHouse and on the country's system
+    // few at a time, to go easy on ClickHouse and on the target
     private final ExecutorService workers = Executors.newFixedThreadPool(4);
     private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor();
     private final Set<String> active = ConcurrentHashMap.newKeySet();
@@ -79,7 +78,7 @@ public class RunService {
 
     /** @param buckets cycles or periods to report; empty = all */
     public Run start(Profile profile, Campaign campaign, Mode mode, Set<String> buckets, String requestedBy) {
-        if (mode == Mode.LIVE) checkMayGoLive(profile, campaign.number());
+        if (mode == Mode.LIVE) checkMayGoLive(profile);
         long now = System.currentTimeMillis();
         Run run = new Run(UUID.randomUUID().toString(), profile.tenantId(), profile.id(), campaign.number(), address(profile), mode, Status.RUNNING,
                 buckets, null, null, requestedBy, now, now);
@@ -92,13 +91,16 @@ public class RunService {
     public void retry(Run asked) {
         Run run = current(asked);
         Profile profile = liveProfile(run);
-        checkMayGoLive(profile, run.campaignNumber());
+        checkMayGoLive(profile);
         if (run.status() != Status.FAILED) throw new NotAllowedException("only a failed run can be retried");
         // a run stopped by the test send or by old data has sent nothing, and must not get past those checks here
         if (!hasSent(run)) throw new NotAllowedException("the run was stopped before anything was sent; start a new one");
         boolean errors = store.hasErrors(run.id());
         store.reopen(run);
-        work(run, () -> send(run, profile, new LinkedHashMap<>(), errors));
+        work(run, () -> {
+            List<String> others = store.othersInTheSamePlace(run);
+            return others.isEmpty() ? send(run, profile, new LinkedHashMap<>(), errors) : new Outcome(Status.FAILED, Map.of(), wouldOverwrite(others));
+        });
     }
 
     /**
@@ -112,7 +114,7 @@ public class RunService {
         TargetSystem target = targets.of(profile);
         if (!target.canUndo()) throw new NotAllowedException("this target has no undo; it is not set in target.options");
         store.reopen(run);
-        store.pause(run.tenantId(), run.profileId(), run.campaignNumber(), "undo");
+        store.pause(run.tenantId(), run.profileId(), "undo");
         work(run, () -> {
             int deleted = 0;
             List<String> refused = new ArrayList<>();
@@ -156,10 +158,10 @@ public class RunService {
         return profile.target().type() + " " + profile.target().baseUrl();
     }
 
-    private void checkMayGoLive(Profile profile, String campaignNumber) {
+    private void checkMayGoLive(Profile profile) {
         if (!profile.enabled()) throw new NotAllowedException("profile " + profile.id() + " is not enabled; only PREVIEW and DRY_RUN are possible");
-        if (store.isPaused(profile.tenantId(), profile.id(), campaignNumber)) {
-            throw new NotAllowedException("campaign " + campaignNumber + " is paused; switch it on again first");
+        if (store.isPaused(profile.tenantId(), profile.id())) {
+            throw new NotAllowedException("campaign " + profile.campaignNumber() + " is paused; switch it on again first");
         }
     }
 
@@ -176,7 +178,7 @@ public class RunService {
     private Profile liveProfile(Run run) {
         if (run.mode() != Mode.LIVE) throw new NotAllowedException("a " + run.mode() + " run has sent nothing");
         if (run.status() == Status.RUNNING) throw new NotAllowedException("the run is still going on");
-        boolean newer = store.ofCampaign(run.tenantId(), run.profileId(), run.campaignNumber(), Mode.LIVE).stream()
+        boolean newer = store.ofProfile(run.tenantId(), run.profileId(), Mode.LIVE).stream()
                 .anyMatch(r -> r.createdTime() > run.createdTime() && r.status() != Status.UNDONE && hasSent(r));
         // both write to the same places, so touching the older run would damage the newer one
         if (newer) throw new NotAllowedException("a newer live run of this campaign has sent values since");
@@ -200,8 +202,7 @@ public class RunService {
         issues.addAll(broken);
         Set<List<String>> blocked = !profile.checks().blockOnError() ? Set.of() : broken.stream()
                 .filter(i -> i.severity() == Severity.ERROR).map(i -> List.of(i.boundary(), i.bucket())).collect(Collectors.toSet());
-        Map<String, Indicator> indicators = profile.indicators();
-        List<AggregateRow> wanted = rows.stream().filter(r -> indicators.get(r.indicator()).push()).toList();
+        List<AggregateRow> wanted = rows.stream().filter(r -> profile.isChosen(r.indicator())).toList();
         List<AggregateRow> allowed = wanted.stream().filter(r -> !blocked.contains(List.of(r.boundary(), r.bucket()))).toList();
 
         TargetSystem target = targets.of(profile);
@@ -218,7 +219,9 @@ public class RunService {
         summary.put("valuesToSend", values.size());
         summary.put("issues", issues.stream().collect(Collectors.groupingBy(i -> i.severity() + " " + i.reason(), TreeMap::new, Collectors.counting())));
         boolean errors = issues.stream().anyMatch(i -> i.severity() == Severity.ERROR);
-        Status done = errors ? Status.COMPLETED_WITH_ISSUES : Status.COMPLETED;
+        List<String> others = store.othersInTheSamePlace(run);
+        if (!others.isEmpty()) summary.put("wouldOverwrite", others);
+        Status done = errors || !others.isEmpty() ? Status.COMPLETED_WITH_ISSUES : Status.COMPLETED;
 
         if (run.mode() == Mode.PREVIEW) return new Outcome(done, summary, null);
         // before the empty check: an old and still empty table must not count as sent, or the schedule would stop
@@ -231,7 +234,13 @@ public class RunService {
         if (!conflicts.isEmpty() && profile.target().onConflict() == OnConflict.STOP) {
             return new Outcome(Status.FAILED, summary, "Nothing was sent: the target rejected values in the test send");
         }
+        if (!others.isEmpty()) return new Outcome(Status.FAILED, summary, wouldOverwrite(others));
         return send(run, profile, summary, errors);
+    }
+
+    private static String wouldOverwrite(List<String> campaigns) {
+        return "Nothing was sent: it would overwrite values of campaign " + String.join(", ", campaigns)
+                + " in the target. Give this campaign its own codes there, see README";
     }
 
     private static List<String> testSend(TargetSystem target, List<TargetValue> values, int size) {

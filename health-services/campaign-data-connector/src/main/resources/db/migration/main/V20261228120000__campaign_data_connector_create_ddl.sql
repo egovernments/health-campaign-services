@@ -1,4 +1,4 @@
--- One row per run. target = type and address it was sent to. buckets = the cycles or periods asked for, comma separated; empty = all.
+-- One row per run. profile_id = name of the config folder. target = type and address it was sent to. buckets = the cycles or periods asked for, comma separated; empty = all.
 CREATE TABLE IF NOT EXISTS eg_campaign_sync_run (
     id                  VARCHAR(64)  NOT NULL PRIMARY KEY,
     tenant_id           VARCHAR(256) NOT NULL,
@@ -15,11 +15,11 @@ CREATE TABLE IF NOT EXISTS eg_campaign_sync_run (
     last_modified_time  BIGINT       NOT NULL
 );
 
--- The lock: a campaign can have only one run going on.
+-- The lock: a profile can have only one run going on.
 CREATE UNIQUE INDEX IF NOT EXISTS uk_eg_campaign_sync_run_running
-    ON eg_campaign_sync_run (tenant_id, profile_id, campaign_number) WHERE status = 'RUNNING';
-CREATE INDEX IF NOT EXISTS idx_eg_campaign_sync_run_campaign
-    ON eg_campaign_sync_run (tenant_id, profile_id, campaign_number, created_time);
+    ON eg_campaign_sync_run (tenant_id, profile_id) WHERE status = 'RUNNING';
+CREATE INDEX IF NOT EXISTS idx_eg_campaign_sync_run_profile
+    ON eg_campaign_sync_run (tenant_id, profile_id, created_time);
 
 -- What is sent in one request, and the target system's answer to it.
 CREATE TABLE IF NOT EXISTS eg_campaign_sync_run_chunk (
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS eg_campaign_sync_run_chunk (
     PRIMARY KEY (run_id, chunk_no)
 );
 
--- Every value, with the indicator, boundary and bucket it came from. payload = the way the target system gets it.
+-- Every value, with the indicator, boundary and bucket it came from. place = where the target keeps it. payload = the way the target gets it.
 CREATE TABLE IF NOT EXISTS eg_campaign_sync_run_value (
     run_id                  VARCHAR(64)  NOT NULL REFERENCES eg_campaign_sync_run (id),
     seq                     INTEGER      NOT NULL,
@@ -40,9 +40,12 @@ CREATE TABLE IF NOT EXISTS eg_campaign_sync_run_value (
     boundary                VARCHAR(256) NOT NULL,
     bucket                  VARCHAR(16)  NOT NULL,
     value                   NUMERIC      NOT NULL,
+    place                   TEXT         NOT NULL,
     payload                 JSONB        NOT NULL,
     PRIMARY KEY (run_id, seq)
 );
+-- To find another campaign that wrote to the same place.
+CREATE INDEX IF NOT EXISTS idx_eg_campaign_sync_run_value_place ON eg_campaign_sync_run_value (place);
 
 -- What was not sent, or looks wrong.
 CREATE TABLE IF NOT EXISTS eg_campaign_sync_run_issue (
@@ -57,12 +60,11 @@ CREATE TABLE IF NOT EXISTS eg_campaign_sync_run_issue (
     PRIMARY KEY (run_id, seq)
 );
 
--- Campaigns switched off. Every other campaign of an enabled profile is sent.
+-- Campaigns switched off, by hand or by an undo. Every other enabled one is sent.
 CREATE TABLE IF NOT EXISTS eg_campaign_sync_paused (
     tenant_id        VARCHAR(256) NOT NULL,
     profile_id       VARCHAR(128) NOT NULL,
-    campaign_number  VARCHAR(128) NOT NULL,
     paused_by        VARCHAR(128) NOT NULL,
     paused_time      BIGINT       NOT NULL,
-    PRIMARY KEY (tenant_id, profile_id, campaign_number)
+    PRIMARY KEY (tenant_id, profile_id)
 );

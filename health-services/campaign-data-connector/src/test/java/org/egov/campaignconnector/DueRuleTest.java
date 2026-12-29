@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class DueRuleTest {
 
-    private static final Campaign CAMPAIGN = new Campaign("one", "C1", "VISIT", day(6, 10), day(7, 20),
+    private static final Campaign CAMPAIGN = new Campaign("one", "C1", day(6, 10), day(7, 20),
             Map.of(1, new Window(day(6, 10), day(6, 14)), 2, new Window(day(7, 10), day(7, 20))));
 
     private static LocalDate day(int month, int day) {
@@ -35,13 +35,13 @@ class DueRuleTest {
 
     private static Profile profile(When when, Bucket bucket) {
         Profile p = ProfileLoaderTest.profile("one");
-        return new Profile(p.id(), true, p.tenantId(), p.projectTypes(), p.boundaryField(), p.timeZone(), new Time(bucket, PeriodType.MONTHLY),
-                p.target(), new Schedule(when, 2, day(1, 1), Set.of("SKIPPED")), p.checks(), p.cycles(), p.sources(), p.fragments(), p.indicators(),
+        return new Profile(p.id(), true, p.tenantId(), p.campaignNumber(), p.boundaryField(), p.timeZone(), new Time(bucket, PeriodType.MONTHLY),
+                p.target(), new Schedule(when, 2), p.checks(), p.cycles(), p.sources(), p.fragments(), p.indicators(),
                 p.rules(), p.boundaries(), p.codes());
     }
 
     private static Run sent(LocalDate on, Run.Status status, String... buckets) {
-        return new Run("r", "one", "one-visits", "C1", "DHIS2 http://dhis2", Run.Mode.LIVE, status, Set.of(buckets), null, null, null,
+        return new Run("r", "one", "one", "C1", "DHIS2 http://dhis2", Run.Mode.LIVE, status, Set.of(buckets), null, null, null,
                 on.atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli(), 0);
     }
 
@@ -77,13 +77,13 @@ class DueRuleTest {
 
     @Test
     void saysWhyACampaignCanNeverBeSent() {
-        Campaign noCycles = new Campaign("one", "C1", "VISIT", day(6, 10), day(7, 20), Map.of());
-        Campaign noEnd = new Campaign("one", "C1", "VISIT", day(6, 10), null, Map.of(1, new Window(day(6, 10), null)));
+        Campaign noCycles = new Campaign("one", "C1", day(6, 10), day(7, 20), Map.of());
+        Campaign noEnd = new Campaign("one", "C1", day(6, 10), null, Map.of(1, new Window(day(6, 10), null)));
         assertThat(DueRule.problem(profile(When.CYCLE_END, Bucket.BY_CYCLE), CAMPAIGN)).isNull();
         assertThat(DueRule.problem(profile(When.CYCLE_END, Bucket.BY_CYCLE), noCycles)).contains("no cycle dates");
         assertThat(DueRule.problem(profile(When.CYCLE_END, Bucket.BY_CYCLE), noEnd)).contains("a cycle has no end date");
         assertThat(DueRule.problem(profile(When.CAMPAIGN_END, Bucket.WHOLE_CAMPAIGN), noEnd)).contains("no end date");
         assertThat(DueRule.problem(profile(When.CAMPAIGN_END, Bucket.WHOLE_CAMPAIGN), noCycles)).isNull();
-        assertThat(DueRule.problem(profile(When.DAILY, Bucket.WHOLE_CAMPAIGN), new Campaign("one", "C1", "VISIT", null, null, Map.of()))).contains("no start date");
+        assertThat(DueRule.problem(profile(When.DAILY, Bucket.WHOLE_CAMPAIGN), new Campaign("one", "C1", null, null, Map.of()))).contains("no start date");
     }
 }

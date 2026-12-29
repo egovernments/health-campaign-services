@@ -17,19 +17,21 @@ import java.util.Optional;
 final class Dhis2Target implements TargetSystem {
 
     private final Dhis2Client client;
+    private final String campaignCombo;
 
-    Dhis2Target(Dhis2Client client) {
+    Dhis2Target(Dhis2Client client, String campaignCombo) {
         this.client = client;
+        this.campaignCombo = campaignCombo;
     }
 
     @Override
     public Map<String, Object> payload(PlacedValue value) {
-        return DataValue.of(value).payload();
+        return DataValue.of(value, campaignCombo).payload();
     }
 
     @Override
     public String place(PlacedValue value) {
-        return DataValue.of(value).key();
+        return DataValue.of(value, campaignCombo).key();
     }
 
     @Override

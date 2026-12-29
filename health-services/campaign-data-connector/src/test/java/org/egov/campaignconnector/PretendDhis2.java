@@ -17,7 +17,7 @@ class PretendDhis2 {
 
     private static final JsonMapper JSON = new JsonMapper();
 
-    /** data element|period|org unit -> value */
+    /** data element|period|org unit, and |attribute option combo when one was sent -> value */
     final Map<String, String> stored = new TreeMap<>();
     private final Map<String, String> combos = new TreeMap<>();
     final List<String> posts = new ArrayList<>();
@@ -58,7 +58,7 @@ class PretendDhis2 {
             }).map(e -> {
                 String[] key = e.getKey().split("\\|");
                 return Map.of("dataElement", key[0], "period", key[1], "orgUnit", key[2], "value", e.getValue(),
-                        "categoryOptionCombo", combos.get(e.getKey()), "attributeOptionCombo", "default");
+                        "categoryOptionCombo", combos.get(e.getKey()), "attributeOptionCombo", key.length > 3 ? key[3] : "default");
             }).toList()));
         } else {
             boolean test = query.contains("dryRun=true"), delete = query.contains("DELETE");
@@ -71,7 +71,8 @@ class PretendDhis2 {
             List<Map<String, String>> conflicts = new ArrayList<>();
             for (JsonNode v : JSON.readTree(x.getRequestBody().readAllBytes()).path("dataValues")) {
                 String orgUnit = v.path("orgUnit").asString();
-                String key = v.path("dataElement").asString() + "|" + v.path("period").asString() + "|" + orgUnit;
+                String key = v.path("dataElement").asString() + "|" + v.path("period").asString() + "|" + orgUnit
+                        + (v.has("attributeOptionCombo") ? "|" + v.path("attributeOptionCombo").asString() : "");
                 if (orgUnit.equals(rejectedOrgUnit) || delete && refusesDeletes) {
                     conflicts.add(Map.of("object", orgUnit, "value", "Organisation unit not found or not accessible"));
                     continue;

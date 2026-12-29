@@ -22,8 +22,7 @@ public final class DueRule {
     public static Set<String> due(Profile profile, Campaign campaign, List<Run> done, LocalDate today) {
         Profile.Schedule schedule = profile.schedule();
         Set<String> due = new TreeSet<>();
-        if (schedule.when() == When.MANUAL || campaign.start() == null || campaign.start().isBefore(schedule.startFrom())
-                || schedule.excludeCampaigns().contains(campaign.number())) return due;
+        if (schedule.when() == When.MANUAL || campaign.start() == null) return due;
 
         Map<String, Campaign.Window> windows = Periods.windows(profile, campaign, today);
         windows.forEach((bucket, window) -> {
@@ -40,9 +39,8 @@ public final class DueRule {
     /** Why the schedule can never send this campaign, or null when it can. */
     public static String problem(Profile profile, Campaign campaign) {
         Profile.Schedule schedule = profile.schedule();
-        if (schedule.when() == When.MANUAL || schedule.excludeCampaigns().contains(campaign.number())) return null;
+        if (schedule.when() == When.MANUAL) return null;
         if (campaign.start() == null) return "the campaign has no start date";
-        if (campaign.start().isBefore(schedule.startFrom())) return null;
         Bucket bucket = profile.time().bucket();
         if (bucket == Bucket.BY_CYCLE && campaign.cycles().isEmpty()) return "no cycle dates are known; put them in profile.yml under cycles";
         boolean needsCampaignEnd = schedule.when() == When.CAMPAIGN_END || schedule.when() == When.CYCLE_END && bucket == Bucket.WHOLE_CAMPAIGN;

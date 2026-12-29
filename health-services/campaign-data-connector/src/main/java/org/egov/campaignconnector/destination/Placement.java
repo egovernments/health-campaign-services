@@ -32,11 +32,12 @@ public final class Placement {
             } else if (period.isEmpty()) {
                 issues.add(Issue.error("NO_PERIOD", r, "no start date is known for bucket " + r.bucket()));
             } else if (indicators.isEmpty()) {
-                issues.add(Issue.error("NO_INDICATOR_CODE", r, "the indicator is not in indicator-mapping.csv"));
+                issues.add(Issue.error("NO_INDICATOR_CODE", r, "the indicator has no targetCode in indicator-mapping.csv for this bucket"));
             } else {
                 for (Code indicator : indicators) {
                     PlacedValue placed = new PlacedValue(r, campaign, boundary, indicator, period.get(), plain(r));
-                    TargetValue other = values.putIfAbsent(target.place(placed), new TargetValue(r, target.payload(placed)));
+                    String place = target.place(placed);
+                    TargetValue other = values.putIfAbsent(place, new TargetValue(r, place, target.payload(placed)));
                     if (other != null) {
                         issues.add(Issue.error("SAME_PLACE", r, "would overwrite " + other.row().indicator() + " of bucket " + other.row().bucket()));
                     }

@@ -34,7 +34,9 @@ public class Dhis2TargetFactory implements TargetFactory {
     @Override
     public List<String> mistakes(Map<String, Object> options, Set<String> boundaryColumns, Set<String> indicatorColumns) {
         List<String> out = new ArrayList<>();
-        if (!options.isEmpty()) out.add("target.options must be empty");
+        options.forEach((name, value) -> {
+            if (!name.equals(DataValue.ATTRIBUTE) || !(value instanceof String)) out.add("target.options can only have " + DataValue.ATTRIBUTE + ", a text");
+        });
         // a typing mistake in a combo column would send every value to the default combo
         indicatorColumns.stream().filter(c -> !COLUMNS.contains(c))
                 .forEach(c -> out.add("unknown column '" + c + "' in indicator-mapping.csv, possible are " + new TreeSet<>(COLUMNS)));
@@ -43,6 +45,7 @@ public class Dhis2TargetFactory implements TargetFactory {
 
     @Override
     public TargetSystem open(Profile profile) {
-        return new Dhis2Target(new Dhis2Client(http.open(TYPE, profile.target(), HttpHeaders.AUTHORIZATION, "ApiToken ", Map.of())));
+        return new Dhis2Target(new Dhis2Client(http.open(TYPE, profile.target(), HttpHeaders.AUTHORIZATION, "ApiToken ", Map.of())),
+                (String) profile.target().options().get(DataValue.ATTRIBUTE));
     }
 }

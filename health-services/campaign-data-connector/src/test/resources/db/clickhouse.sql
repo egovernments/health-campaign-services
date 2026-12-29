@@ -12,7 +12,7 @@ SYSTEM STOP MERGES t_visit;
 INSERT INTO t_campaign SELECT tenant, 'C1', 'VISIT', toUnixTimestamp('2026-06-10 00:00:00', 'UTC') * 1000, toUnixTimestamp('2026-07-20 00:00:00', 'UTC') * 1000,
     '{"type":{"cycles":[{"id":1,"startDate":1781049600000,"endDate":1781395200000},{"id":2,"startDate":1783641600000}]}}', concat(tenant, 'p1'), 1
     FROM (SELECT arrayJoin(['one', 'two']) AS tenant);
-INSERT INTO t_campaign VALUES ('one', 'C2', 'OTHER', 1, 1, '', 'p2', 1);
+INSERT INTO t_campaign VALUES ('one', 'C2', 'OTHER', 1, 1, '', 'p2', 1), ('one', 'OTHER', 'VISIT', 1781049600000, 1781395200000, '', 'p3', 1);
 -- tenant one, cycle 1: T1 has 3 visits of 2 people, T2 has 1, and one visit is in an unmapped town
 INSERT INTO t_visit VALUES
     ('v1', 1, 'one', 'C1', '01', '2026-06-10', 'A1', 'T1', 'ann', 'OK', 99, 5, false),

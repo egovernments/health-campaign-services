@@ -19,9 +19,10 @@ public record DataValue(String dataElement, String period, String orgUnit, Strin
                 text(payload, ATTRIBUTE), text(payload, "value"), text(payload, "comment"));
     }
 
-    static DataValue of(PlacedValue v) {
+    /** @param campaignCombo attribute option combo of the whole campaign, unless the mapping row has its own; may be null */
+    static DataValue of(PlacedValue v, String campaignCombo) {
         return new DataValue(v.indicator().code(), v.period(), v.boundary().code(), v.indicator().extra().get(CATEGORY),
-                v.indicator().extra().get(ATTRIBUTE), v.value(), v.row().indicator());
+                v.indicator().extra().getOrDefault(ATTRIBUTE, campaignCombo), v.value(), v.row().indicator());
     }
 
     private static String text(Map<String, Object> payload, String field) {

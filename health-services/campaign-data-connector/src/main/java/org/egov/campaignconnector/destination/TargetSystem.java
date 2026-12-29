@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * An outside system that receives the totals, opened with one country's address and login. Everything before sending is the
+ * An outside system that receives the totals, opened with one campaign's address and login. Everything before sending is the
  * same for all of them; a new kind of system needs only this and a {@link TargetFactory}.
  */
 public interface TargetSystem {

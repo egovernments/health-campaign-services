@@ -4,7 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
 
-/** Settings of the deployment itself. Everything about a country or a project type is in {@code configDir}. */
+/** Settings of the deployment itself. Everything about a campaign or a project type is in {@code configDir}. */
 @ConfigurationProperties(prefix = "connector")
 public record ConnectorProperties(String configDir, ClickHouse clickhouse, Send send, Runs runs) {
 

@@ -82,8 +82,8 @@ public class RunStore {
     public void releaseDead(Run run) {
         db.sql("""
                 UPDATE eg_campaign_sync_run SET status = 'FAILED', error = 'The service stopped during this run', last_modified_time = ?
-                WHERE tenant_id = ? AND profile_id = ? AND campaign_number = ? AND status = 'RUNNING' AND last_modified_time < ?""")
-                .params(now(), run.tenantId(), run.profileId(), run.campaignNumber(), now() - props.runs().staleAfter().toMillis()).update();
+                WHERE tenant_id = ? AND profile_id = ? AND status = 'RUNNING' AND last_modified_time < ?""")
+                .params(now(), run.tenantId(), run.profileId(), now() - props.runs().staleAfter().toMillis()).update();
     }
 
     /** Shows that these runs are still being worked on. */
@@ -105,7 +105,7 @@ public class RunStore {
             TargetValue v = values.get(i);
             if (i % chunkSize == 0) chunkRows.add(new Object[]{runId, i / chunkSize, ChunkStatus.PENDING.name(), now()});
             valueRows.add(new Object[]{runId, i, i / chunkSize, v.row().indicator(), v.row().boundary(), v.row().bucket(),
-                    v.row().value(), json.writeValueAsString(v.payload())});
+                    v.row().value(), v.place(), json.writeValueAsString(v.payload())});
         }
         for (int i = 0; i < issues.size(); i++) {
             Issue s = issues.get(i);
@@ -113,8 +113,8 @@ public class RunStore {
         }
         batch.batchUpdate("INSERT INTO eg_campaign_sync_run_chunk (run_id, chunk_no, status, last_modified_time) VALUES (?, ?, ?, ?)", chunkRows);
         batch.batchUpdate("""
-                INSERT INTO eg_campaign_sync_run_value (run_id, seq, chunk_no, indicator, boundary, bucket, value, payload)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb)""", valueRows);
+                INSERT INTO eg_campaign_sync_run_value (run_id, seq, chunk_no, indicator, boundary, bucket, value, place, payload)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)""", valueRows);
         batch.batchUpdate("""
                 INSERT INTO eg_campaign_sync_run_issue (run_id, seq, severity, reason, indicator, boundary, bucket, detail)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", issueRows);
@@ -164,11 +164,11 @@ public class RunStore {
                 .query(RunStore::run).list();
     }
 
-    /** Every run of a campaign in this mode, newest first. */
-    public List<Run> ofCampaign(String tenantId, String profileId, String campaignNumber, Mode mode) {
+    /** Every run of a profile in this mode, newest first. */
+    public List<Run> ofProfile(String tenantId, String profileId, Mode mode) {
         return db.sql("""
-                SELECT * FROM eg_campaign_sync_run WHERE tenant_id = ? AND profile_id = ? AND campaign_number = ? AND mode = ?
-                ORDER BY created_time DESC""").params(tenantId, profileId, campaignNumber, mode.name()).query(RunStore::run).list();
+                SELECT * FROM eg_campaign_sync_run WHERE tenant_id = ? AND profile_id = ? AND mode = ?
+                ORDER BY created_time DESC""").params(tenantId, profileId, mode.name()).query(RunStore::run).list();
     }
 
     public List<Issue> issues(String runId, int limit, int offset) {
@@ -187,25 +187,38 @@ public class RunStore {
                 .query((rs, n) -> value(rs)).list();
     }
 
-    public void pause(String tenantId, String profileId, String campaignNumber, String pausedBy) {
-        db.sql("""
-                INSERT INTO eg_campaign_sync_paused (tenant_id, profile_id, campaign_number, paused_by, paused_time)
-                VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""").params(tenantId, profileId, campaignNumber, pausedBy, now()).update();
+    /**
+     * Other campaigns that have written, or are writing, to places in the same target that this run wants to use. Call it when the
+     * run's own values are saved: of two runs that start together, at least one then sees the other.
+     */
+    public List<String> othersInTheSamePlace(Run run) {
+        return db.sql("""
+                SELECT DISTINCT o.campaign_number FROM eg_campaign_sync_run_value mine
+                JOIN eg_campaign_sync_run_value v ON v.place = mine.place AND v.run_id <> mine.run_id
+                JOIN eg_campaign_sync_run o ON o.id = v.run_id
+                JOIN eg_campaign_sync_run_chunk c ON c.run_id = v.run_id AND c.chunk_no = v.chunk_no
+                WHERE mine.run_id = ? AND o.mode = 'LIVE' AND o.target = ? AND NOT (o.tenant_id = ? AND o.campaign_number = ?)
+                AND c.status <> 'UNDONE' AND (c.status <> 'PENDING' OR o.status = 'RUNNING') ORDER BY 1""")
+                .params(run.id(), run.target(), run.tenantId(), run.campaignNumber()).query(String.class).list();
     }
 
-    public void resume(String tenantId, String profileId, String campaignNumber) {
-        db.sql("DELETE FROM eg_campaign_sync_paused WHERE tenant_id = ? AND profile_id = ? AND campaign_number = ?")
-                .params(tenantId, profileId, campaignNumber).update();
+    public void pause(String tenantId, String profileId, String pausedBy) {
+        db.sql("INSERT INTO eg_campaign_sync_paused (tenant_id, profile_id, paused_by, paused_time) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
+                .params(tenantId, profileId, pausedBy, now()).update();
     }
 
-    public boolean isPaused(String tenantId, String profileId, String campaignNumber) {
-        return db.sql("SELECT count(*) FROM eg_campaign_sync_paused WHERE tenant_id = ? AND profile_id = ? AND campaign_number = ?")
-                .params(tenantId, profileId, campaignNumber).query(Integer.class).single() > 0;
+    public void resume(String tenantId, String profileId) {
+        db.sql("DELETE FROM eg_campaign_sync_paused WHERE tenant_id = ? AND profile_id = ?").params(tenantId, profileId).update();
+    }
+
+    public boolean isPaused(String tenantId, String profileId) {
+        return db.sql("SELECT count(*) FROM eg_campaign_sync_paused WHERE tenant_id = ? AND profile_id = ?")
+                .params(tenantId, profileId).query(Integer.class).single() > 0;
     }
 
     private TargetValue value(ResultSet rs) throws SQLException {
         return new TargetValue(new AggregateRow(rs.getString("indicator"), rs.getString("boundary"), rs.getString("bucket"),
-                plain(rs.getBigDecimal("value"))), json.readValue(rs.getString("payload"), PAYLOAD));
+                plain(rs.getBigDecimal("value"))), rs.getString("place"), json.readValue(rs.getString("payload"), PAYLOAD));
     }
 
     /** 90 and not 9E+1, 1.5 and not 1.50. */

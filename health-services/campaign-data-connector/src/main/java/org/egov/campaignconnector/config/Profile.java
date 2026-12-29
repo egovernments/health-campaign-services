@@ -2,21 +2,21 @@ package org.egov.campaignconnector.config;
 
 import org.egov.campaignconnector.model.Campaign;
 
-import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * Everything the service knows about one country and project type: the pack's files with the country's own on top.
+ * Everything the service knows about sending one campaign to one system: the pack's files with the campaign's own on top.
  *
  * @param boundaryField logical field holding the boundary the totals are reported at; every source must map it to a column
- * @param cycles        cycle dates by campaign number, for campaigns whose data has none
+ * @param cycles        cycle dates, for a campaign whose data has none
+ * @param indicators    only the chosen ones (those in the mapping file) and what their rules need
+ * @param codes         the target's codes by indicator and bucket
  */
-public record Profile(String id, boolean enabled, String tenantId, Set<String> projectTypes, String boundaryField,
+public record Profile(String id, boolean enabled, String tenantId, String campaignNumber, String boundaryField,
                       ZoneId timeZone, Time time, Destination target, Schedule schedule, Checks checks,
-                      Map<String, Map<Integer, Campaign.Window>> cycles,
+                      Map<Integer, Campaign.Window> cycles,
                       Map<String, Source> sources, Map<String, Object> fragments, Map<String, Indicator> indicators,
                       List<Rule> rules, Map<String, Code> boundaries, Map<String, Map<String, List<Code>>> codes) {
 
@@ -44,8 +44,7 @@ public record Profile(String id, boolean enabled, String tenantId, Set<String> p
      */
     public record Destination(String type, String baseUrl, String credentials, int chunkSize, OnConflict onConflict, Map<String, Object> options) {}
 
-    /** @param startFrom campaigns that started earlier are never picked up by the schedule */
-    public record Schedule(When when, int graceDays, LocalDate startFrom, Set<String> excludeCampaigns) {}
+    public record Schedule(When when, int graceDays) {}
 
     /** @param maxDataAgeHours refuse to send when a source was refreshed longer ago than this; null = no check */
     public record Checks(boolean blockOnError, boolean zeroFill, Integer maxDataAgeHours) {}
@@ -56,9 +55,8 @@ public record Profile(String id, boolean enabled, String tenantId, Set<String> p
      */
     public record Source(String table, boolean latestOnly, Map<String, String> fields, Object scope) {}
 
-    /** @param push false = only used by validation rules; @param cumulative = running total over the buckets */
-    public record Indicator(String key, String name, String source, Object filter, Measure measure, boolean push,
-                            boolean cumulative) {}
+    /** @param cumulative running total over the buckets */
+    public record Indicator(String key, String name, String source, Object filter, Measure measure, boolean cumulative) {}
 
     public record Measure(MeasureType type, String field) {}
 
@@ -66,6 +64,11 @@ public record Profile(String id, boolean enabled, String tenantId, Set<String> p
 
     /** The target's own code for a boundary or an indicator, with the other filled-in columns of its mapping row. */
     public record Code(String code, Map<String, String> extra) {}
+
+    /** Whether the indicator is sent; the others are only there for the rules. */
+    public boolean isChosen(String indicator) {
+        return codes.containsKey(indicator);
+    }
 
     /** Codes of an indicator in a bucket. A row for that bucket wins over the "*" row. */
     public List<Code> codes(String indicator, String bucket) {

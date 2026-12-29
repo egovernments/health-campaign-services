@@ -70,7 +70,7 @@ class PlacementTest {
     void whatCannotBePlacedBecomesAnIssue() {
         LocalDate day = LocalDate.of(2026, 6, 10);
         // both cycles are in June, so they would land on the same value
-        Campaign campaign = new Campaign("one", "C1", "VISIT", day, null, Map.of(1, new Window(day, null), 2, new Window(day.plusDays(9), null)));
+        Campaign campaign = new Campaign("one", "C1", day, null, Map.of(1, new Window(day, null), 2, new Window(day.plusDays(9), null)));
         Placement.Result result = Placement.place(List.of(row("DOSES", "T1", "1", 70), row("DOSES", "T9", "1", 7), row("DOSES", "T1", "3", 7),
                 row("SMALL_OK", "T1", "1", 7), row("DOSES", "T1", "2", 8)), ProfileLoaderTest.profile("one"), campaign, TARGET);
         assertThat(result.values()).extracting(TargetValue::payload)

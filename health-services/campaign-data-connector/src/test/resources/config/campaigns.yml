@@ -1,5 +1,0 @@
-table: t_campaign
-latestOnly: true
-fields: { tenant: tenant, campaign: number, projectType: type, start: starts, end: ends, details: details }
-dates: EPOCH_MILLIS
-cyclesPath: type.cycles

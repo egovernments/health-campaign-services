@@ -16,16 +16,16 @@ final class ConfigFiles {
 
     private ConfigFiles() {}
 
-    record ProfileFile(Boolean enabled, String tenantId, String pack, List<String> projectTypes, String boundaryField,
+    record ProfileFile(Boolean enabled, String tenantId, String campaignNumber, String pack, String boundaryField,
                        String timeZone, TimeFile time, TargetFile target, ScheduleFile schedule, ChecksFile checks,
-                       Map<String, Map<Integer, WindowFile>> cycles) {}
+                       Map<Integer, WindowFile> cycles) {}
 
     record TimeFile(Bucket bucket, PeriodType periodType) {}
 
     record TargetFile(String type, String baseUrl, String credentials, Integer chunkSize, OnConflict onConflict,
                       Map<String, Object> options) {}
 
-    record ScheduleFile(When when, Integer graceDays, String startFrom, List<String> excludeCampaigns) {}
+    record ScheduleFile(When when, Integer graceDays) {}
 
     record ChecksFile(Boolean blockOnError, Boolean zeroFill, Integer maxDataAgeHours) {}
 
@@ -37,7 +37,7 @@ final class ConfigFiles {
 
     record IndicatorsFile(Map<String, Object> fragments, Map<String, IndicatorFile> indicators) {}
 
-    record IndicatorFile(String name, String source, Object filter, MeasureFile measure, Boolean push, Boolean cumulative) {}
+    record IndicatorFile(String name, String source, Object filter, MeasureFile measure, Boolean cumulative) {}
 
     record MeasureFile(MeasureType type, String field) {}
 

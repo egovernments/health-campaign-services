@@ -4,6 +4,7 @@ import org.egov.campaignconnector.config.Profile;
 import org.egov.campaignconnector.config.ProfileRepository;
 import org.egov.campaignconnector.model.Campaign;
 import org.egov.campaignconnector.model.Issue;
+import org.egov.campaignconnector.pipeline.Periods;
 import org.egov.campaignconnector.run.DueService;
 import org.egov.campaignconnector.run.Run;
 import org.egov.campaignconnector.run.Run.Mode;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +42,7 @@ public class ConnectorController {
     private static final int MAX_NAME = 128;
 
     /** @param buckets cycles or periods; left out = all */
-    public record StartRequest(String profileId, String campaignNumber, Mode mode, Set<String> buckets, String requestedBy) {}
+    public record StartRequest(String profileId, Mode mode, Set<String> buckets, String requestedBy) {}
 
     public record PauseRequest(String pausedBy) {}
 
@@ -64,17 +66,17 @@ public class ConnectorController {
     @PostMapping("/runs")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public Run start(@RequestHeader(TENANT) String tenantId, @RequestBody StartRequest request) {
-        if (request.profileId() == null || request.campaignNumber() == null || request.mode() == null) {
-            throw new ApiErrors.BadRequestException("profileId, campaignNumber and mode are needed");
+        if (request.profileId() == null || request.mode() == null) {
+            throw new ApiErrors.BadRequestException("profileId and mode are needed");
         }
         checkName("requestedBy", request.requestedBy());
         Profile profile = profile(tenantId, request.profileId());
-        Campaign campaign = campaigns.one(profile, request.campaignNumber())
-                .orElseThrow(() -> new ApiErrors.NotFoundException("campaign " + request.campaignNumber() + " is not in the data for this profile"));
+        Campaign campaign = campaigns.find(profile)
+                .orElseThrow(() -> new ApiErrors.NotFoundException("campaign " + profile.campaignNumber() + " is not in the data"));
         return runs.start(profile, campaign, request.mode(), request.buckets() == null ? Set.of() : request.buckets(), request.requestedBy());
     }
 
-    /** Called once a day by the scheduler. Without a tenant it covers every country. */
+    /** Called once a day by the scheduler. Without a tenant it covers all of them. */
     @PostMapping("/runs/due")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public List<DueService.Started> startDue(@RequestHeader(name = TENANT, required = false) String tenantId) {
@@ -127,38 +129,44 @@ public class ConnectorController {
     public Map<String, Object> profiles(@RequestHeader(TENANT) String tenantId) {
         Map<String, Object> out = new LinkedHashMap<>();
         profiles.all().stream().filter(p -> p.tenantId().equals(tenantId)).forEach(p -> out.put(p.id(), Map.of("enabled", p.enabled(),
-                "schedule", p.schedule().when(), "indicators", p.indicators().size(), "target", p.target().type(), "boundaries", p.boundaries().size())));
+                "campaignNumber", p.campaignNumber(), "schedule", p.schedule().when(), "indicators", p.codes().keySet(), "target", p.target().type(), "boundaries", p.boundaries().size())));
         return Map.of("profiles", out, "withMistakes", profiles.broken(tenantId));
     }
 
-    /** Tries the connections and shows the campaigns found, so a new country can be checked before its first run. */
+    /** Tries the connections and shows the campaign found and the periods it is reported in, to check a new config before its first run. */
     @GetMapping("/profiles/{id}/check")
     public Map<String, Object> check(@RequestHeader(TENANT) String tenantId, @PathVariable String id) {
         Profile profile = profile(tenantId, id);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("campaigns", attempt(() -> campaigns.all(profile)));
+        out.put("campaign", attempt(() -> campaigns.find(profile).<Object>map(c -> Map.of("found", c, "periods", periods(profile, c)))
+                .orElse(Map.of("problem", "campaign " + profile.campaignNumber() + " is not in the data"))));
         out.put("target", attempt(() -> targets.of(profile).check()));
         return out;
     }
 
     /** Switches a campaign off: nothing of it is sent, by hand or by the schedule. DELETE switches it on again. */
-    @PostMapping("/profiles/{id}/campaigns/{campaignNumber}/pause")
+    @PostMapping("/profiles/{id}/pause")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void pause(@RequestHeader(TENANT) String tenantId, @PathVariable String id, @PathVariable String campaignNumber,
-                        @RequestBody PauseRequest request) {
+    public void pause(@RequestHeader(TENANT) String tenantId, @PathVariable String id, @RequestBody PauseRequest request) {
         if (request.pausedBy() == null || request.pausedBy().isBlank()) throw new ApiErrors.BadRequestException("pausedBy is needed");
         checkName("pausedBy", request.pausedBy());
-        Profile profile = profile(tenantId, id);
-        if (campaigns.one(profile, campaignNumber).isEmpty()) {
-            throw new ApiErrors.NotFoundException("campaign " + campaignNumber + " is not in the data for this profile");
-        }
-        store.pause(tenantId, id, campaignNumber, request.pausedBy());
+        store.pause(tenantId, profile(tenantId, id).id(), request.pausedBy());
     }
 
-    @DeleteMapping("/profiles/{id}/campaigns/{campaignNumber}/pause")
+    @DeleteMapping("/profiles/{id}/pause")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void resume(@RequestHeader(TENANT) String tenantId, @PathVariable String id, @PathVariable String campaignNumber) {
-        store.resume(tenantId, profile(tenantId, id).id(), campaignNumber);
+    public void resume(@RequestHeader(TENANT) String tenantId, @PathVariable String id) {
+        store.resume(tenantId, profile(tenantId, id).id());
+    }
+
+    /** Bucket -> period of the target, for the whole campaign, also what is still to come. */
+    private static Map<String, String> periods(Profile profile, Campaign campaign) {
+        LocalDate today = LocalDate.now(profile.timeZone());
+        LocalDate until = campaign.end() == null || campaign.end().isBefore(today) ? today : campaign.end();
+        Map<String, String> out = new LinkedHashMap<>();
+        Periods.windows(profile, campaign, until).keySet()
+                .forEach(bucket -> Periods.ofBucket(bucket, profile, campaign).ifPresent(period -> out.put(bucket, period)));
+        return out;
     }
 
     private Profile profile(String tenantId, String id) {

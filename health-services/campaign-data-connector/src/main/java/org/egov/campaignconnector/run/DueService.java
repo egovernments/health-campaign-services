@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** The daily call: finds the campaigns of every enabled profile and starts what is due. Calling it twice does no harm. */
+/** The daily call: starts what is due for every enabled profile. Calling it twice does no harm. */
 @Service
 public class DueService {
 
@@ -42,31 +42,28 @@ public class DueService {
         List<Started> out = new ArrayList<>();
         for (Profile profile : profiles.all()) {
             if (!profile.enabled() || profile.schedule().when() == When.MANUAL || tenantId != null && !tenantId.equals(profile.tenantId())) continue;
-            try {
-                for (Campaign campaign : campaigns.all(profile)) start(profile, campaign, out);
-            } catch (RuntimeException e) {
-                // one country's trouble must not stop the others
-                log.error("The campaigns of profile {} could not be read", profile.id(), e);
-                out.add(new Started(profile.id(), null, null, null, null, e.getMessage()));
-            }
+            start(profile, out);
         }
         return out;
     }
 
-    private void start(Profile profile, Campaign campaign, List<Started> out) {
+    private void start(Profile profile, List<Started> out) {
+        String number = profile.campaignNumber();
         Set<String> due = null;
         try {
-            if (store.isPaused(profile.tenantId(), profile.id(), campaign.number())) return;
-            String problem = DueRule.problem(profile, campaign);
-            if (problem != null) out.add(new Started(profile.id(), campaign.number(), null, null, null, problem));
-            due = DueRule.due(profile, campaign, store.ofCampaign(profile.tenantId(), profile.id(), campaign.number(), Mode.LIVE),
-                    LocalDate.now(profile.timeZone()));
+            if (store.isPaused(profile.tenantId(), profile.id())) return;
+            Campaign campaign = campaigns.find(profile).orElse(null);
+            String problem = campaign == null ? "the campaign is not in the data" : DueRule.problem(profile, campaign);
+            if (problem != null) out.add(new Started(profile.id(), number, null, null, null, problem));
+            if (campaign == null) return;
+            due = DueRule.due(profile, campaign, store.ofProfile(profile.tenantId(), profile.id(), Mode.LIVE), LocalDate.now(profile.timeZone()));
             if (due.isEmpty()) return;
             Run run = runs.start(profile, campaign, Mode.LIVE, due, "schedule");
-            out.add(new Started(profile.id(), campaign.number(), Mode.LIVE, due, run.id(), null));
+            out.add(new Started(profile.id(), number, Mode.LIVE, due, run.id(), null));
         } catch (RuntimeException e) {
-            log.warn("Campaign {} of profile {} was not started: {}", campaign.number(), profile.id(), e.toString());
-            out.add(new Started(profile.id(), campaign.number(), Mode.LIVE, due, null, String.valueOf(e.getMessage())));
+            // one campaign's trouble must not stop the others
+            log.warn("Campaign {} of profile {} was not started: {}", number, profile.id(), e.toString());
+            out.add(new Started(profile.id(), number, Mode.LIVE, due, null, String.valueOf(e.getMessage())));
         }
     }
 }

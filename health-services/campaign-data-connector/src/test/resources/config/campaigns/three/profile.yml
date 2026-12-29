@@ -1,8 +1,8 @@
-# same data as country two, sent to a system that is not DHIS2: only this file and the mappings differ
+# same campaign as two, sent to a system that is not DHIS2: only this file and the mappings differ
 enabled: true
 tenantId: two
+campaignNumber: C1
 pack: visits
-projectTypes: [VISIT]
 boundaryField: area
 time: { bucket: BY_PERIOD, periodType: YEARLY }
 target:

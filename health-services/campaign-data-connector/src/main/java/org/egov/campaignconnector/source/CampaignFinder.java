@@ -13,13 +13,11 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 
-/** Finds the campaigns of a profile in the data itself, so a new campaign needs no entry anywhere. */
+/** Looks up a profile's campaign in the data: its dates and cycles. */
 @Component
 public class CampaignFinder {
 
@@ -33,41 +31,29 @@ public class CampaignFinder {
         this.json = json;
     }
 
-    public List<Campaign> all(Profile profile) {
-        return find(profile, null);
-    }
-
-    public Optional<Campaign> one(Profile profile, String number) {
-        return find(profile, number).stream().findFirst();
-    }
-
-    private List<Campaign> find(Profile profile, String number) {
+    /** Empty when the campaign is not in the data, or not yet. */
+    public Optional<Campaign> find(Profile profile) {
         CampaignTable.Fields f = table.fields();
         String campaign = SqlParams.name(f.campaign()), start = SqlParams.name(f.start()), end = SqlParams.name(f.end());
         String details = f.details() == null ? "''" : SqlParams.name(f.details());
         SqlParams params = new SqlParams();
         // out_ keeps the names of the answer apart from the table's own columns
         // a campaign has one project per boundary: its dates are the earliest and the latest of them
-        String sql = "SELECT toString(" + campaign + ") AS out_number, any(toString(" + SqlParams.name(f.projectType()) + ")) AS out_type,"
+        String sql = "SELECT toString(" + campaign + ") AS out_number,"
                 + "\n  toString(minIf(" + start + ", " + isSet(start) + ")) AS out_first_day, toString(maxIf(" + end + ", " + isSet(end) + ")) AS out_last_day,"
                 + "\n  argMax(" + details + ", length(" + details + ")) AS out_details"
                 + "\nFROM " + SqlParams.name(table.table()) + (table.latestOnly() ? " FINAL" : "")
                 + "\nWHERE " + SqlParams.name(f.tenant()) + " = " + params.add(profile.tenantId())
-                + " AND " + SqlParams.name(f.projectType()) + " IN ("
-                + String.join(", ", profile.projectTypes().stream().sorted().map(params::add).toList()) + ")"
-                + " AND " + campaign + (number == null ? " != ''" : " = " + params.add(number))
-                + "\nGROUP BY out_number ORDER BY out_number";
-        List<Campaign> campaigns = new ArrayList<>();
-        for (JsonNode row : clickHouse.query(sql, params.values())) {
-            LocalDate first = date(row.path("out_first_day").asString(), profile.timeZone());
-            LocalDate last = date(row.path("out_last_day").asString(), profile.timeZone());
-            String found = row.path("out_number").asString();
-            Map<Integer, Campaign.Window> cycles = profile.cycles().containsKey(found)
-                    ? fillEnds(new TreeMap<>(profile.cycles().get(found)), last)
-                    : cycles(row.path("out_details").asString(), profile.timeZone(), last);
-            campaigns.add(new Campaign(profile.tenantId(), found, row.path("out_type").asString(), first, last, cycles));
-        }
-        return campaigns;
+                + " AND " + campaign + " = " + params.add(profile.campaignNumber())
+                + "\nGROUP BY out_number";
+        JsonNode row = clickHouse.query(sql, params.values()).path(0);
+        if (row.isMissingNode()) return Optional.empty();
+        LocalDate first = date(row.path("out_first_day").asString(), profile.timeZone());
+        LocalDate last = date(row.path("out_last_day").asString(), profile.timeZone());
+        Map<Integer, Campaign.Window> cycles = profile.cycles().isEmpty()
+                ? cycles(row.path("out_details").asString(), profile.timeZone(), last)
+                : fillEnds(new TreeMap<>(profile.cycles()), last);
+        return Optional.of(new Campaign(profile.tenantId(), profile.campaignNumber(), first, last, cycles));
     }
 
     private String isSet(String column) {
