@@ -71,6 +71,7 @@ on:
           - egov-notification-push
           - worker-registry-java-17
           - airflow-trigger-service
+          - campaign-data-connector
 
 env:
   DOCKER_USERNAME: ${{ vars.DOCKER_USERNAME }}
