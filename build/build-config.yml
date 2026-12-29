@@ -396,6 +396,14 @@ config:
       - work-dir: "health-services/excel-ingestion/src/main/resources/db"
         image-name: "excel-ingestion-db"
 
+  - name: "builds/health-campaign-services/health-services/campaign-data-connector"
+    build:
+      - work-dir: "health-services/campaign-data-connector"
+        image-name: "campaign-data-connector"
+        dockerfile: "build/maven-java25/Dockerfile"
+      - work-dir: "health-services/campaign-data-connector/src/main/resources/db"
+        image-name: "campaign-data-connector-db"
+
   - name: "builds/health-campaign-services/utilities/airflow-trigger-service"
     build:
       - work-dir: "utilities/airflow-trigger-service/api"
