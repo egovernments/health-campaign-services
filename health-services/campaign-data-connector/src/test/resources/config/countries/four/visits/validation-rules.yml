@@ -1,0 +1,2 @@
+rules:
+  ONE_VISIT_EACH: { type: AT_MOST, left: [VISITS], right: [VISITED_PEOPLE], severity: ERROR }

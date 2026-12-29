@@ -1,0 +1,9 @@
+fragments:
+  ok: { result: [OK, "O'K \\ odd"] }
+  small: { age: { gte: 3, lt: 12 } }
+indicators:
+  VISITS: { source: visits }
+  VISITED_PEOPLE: { source: visits, measure: { type: DISTINCT, field: person } }
+  DOSES: { source: visits, filter: ok, measure: { type: SUM, field: doses } }
+  SMALL_OK: { source: visits, filter: [ok, small], push: false }
+  NEW_PEOPLE: { source: days, measure: { type: MERGE, field: people }, cumulative: true }

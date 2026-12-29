@@ -1,0 +1,2 @@
+rules:
+  PEOPLE_AT_MOST_VISITS: { type: AT_MOST, left: [VISITED_*], right: [VISITS], severity: ERROR }

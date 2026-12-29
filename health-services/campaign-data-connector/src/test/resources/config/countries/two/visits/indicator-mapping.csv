@@ -1,0 +1,4 @@
+indicator,bucket,targetCode
+VISITS,*,DataElem001
+VISITED_PEOPLE,*,DataElem002
+DOSES,*,DataElem003

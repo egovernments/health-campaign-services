@@ -1,0 +1,7 @@
+enabled: true
+tenantId: two
+pack: visits
+projectTypes: [VISIT]
+boundaryField: area
+time: { bucket: BY_PERIOD, periodType: WEEKLY }
+target: { type: DHIS2, baseUrl: "${TEST_DHIS2_URL}", credentials: TEST_DHIS2 }

@@ -1,0 +1,10 @@
+sources:
+  visits:
+    table: t_visit
+    latestOnly: true
+    scope: { deleted: false }
+    fields: { tenant: tenant, campaign: campaign, cycle: cycle, date: day, area: area, town: town, person: person,
+              result: result, doses: doses, age: age, deleted: deleted }
+  days:
+    table: t_visit_day
+    fields: { tenant: tenant, campaign: campaign, cycle: cycle, date: day, area: area, town: town, people: people }

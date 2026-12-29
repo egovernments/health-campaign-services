@@ -1,0 +1,3 @@
+indicators:
+  DOSES: { filter: { not: { result: OK } } }
+  NEW_PEOPLE:

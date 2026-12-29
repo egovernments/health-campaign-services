@@ -1,0 +1,28 @@
+# same data as country two, sent to a system that is not DHIS2: only this file and the mappings differ
+enabled: true
+tenantId: two
+pack: visits
+projectTypes: [VISIT]
+boundaryField: area
+time: { bucket: BY_PERIOD, periodType: YEARLY }
+target:
+  type: REST
+  baseUrl: ${TEST_REST_URL}
+  credentials: TEST_REST
+  options:
+    send: { method: PUT, path: /reports }
+    testSend: { method: POST, path: "/reports/check?strict=true" }
+    undo: { method: DELETE, path: /reports }
+    check: { method: GET, path: /ping }
+    tokenHeader: X-Api-Key
+    tokenPrefix: ""
+    body: { source: "HCM {tenant}", reports: "{items}" }
+    item:
+      where: { site: "{boundary}", region: "{boundary.region}" }
+      what: "{indicator}"
+      from: "{periodStart}"
+      to: "{periodEnd}"
+      campaign: "{campaign}"
+      count: "{value}"
+    accepted: { field: result.status, equals: OK }
+    problems: result.errors

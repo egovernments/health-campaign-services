@@ -1,0 +1,15 @@
+# ClickHouse and Postgres for FullRunTest. Data is lost when they stop.
+name: campaign-data-connector-test
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment: { CLICKHOUSE_USER: test, CLICKHOUSE_PASSWORD: test, CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1" }
+    ports: ["127.0.0.1:58123:8123"]
+    tmpfs: [/var/lib/clickhouse]
+    healthcheck: { test: ["CMD", "clickhouse-client", "--user", "test", "--password", "test", "-q", "SELECT 1"], interval: 2s, retries: 30 }
+  postgres:
+    image: postgres:15
+    environment: { POSTGRES_PASSWORD: test }
+    ports: ["127.0.0.1:55432:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 2s, retries: 30 }
