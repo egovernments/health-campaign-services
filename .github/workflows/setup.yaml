@@ -32,8 +32,9 @@ on:
         options:
           - master
           - develop
+          - HCMPRE-4746-stock-return-status
           - HCMPRE-4746-commodity-dashboard
-          - refresh-marts-dag
+          - airflow-analysis
           - analytics-raw-response-transform-commodity-dashboard
           - dhis2-hcm-clickhouse
           - hruthvikl-egov-patch-2
@@ -42,7 +43,6 @@ on:
           - feature/bank-validation-mdms
           - HCMPRE-4821-bank-validation-mdms
           - HCMPRE-2820-individual-drop-password
-          - airflow-analysis
           - airflow-godeep
           - HCMPRE-4812-facility-name-validation
           - security/report-blob-sas
