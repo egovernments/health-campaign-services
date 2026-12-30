@@ -37,6 +37,18 @@ day D.
 Not detected: a record DELETED from silver (silver only ever gains rows). The
 periodic full rebuild covers that.
 
+A mart built from another day-wise mart instead of silver (DaywiseMart.parent,
+e.g. dm_smc_administered_by_beneficiary from dm_smc_administered_base) has no
+_ingested_at to read. Its changed days are the parent's days rewritten in the
+same window -- parent partitions with an active part whose modification_time is
+in (bookmark - lookback, upper] -- plus the days it still has that the parent no
+longer has (the parent dropped them). Every rewrite of a parent day makes a new
+part, whether the parent was refreshed day by day, in full or by hand, so no
+change is missed, even after this mart failed or was skipped. A background merge
+of a parent day also makes a new part: that only recounts the day once more. So
+does the lookback: the parent runs just before this mart, so the days it rewrote
+in one run are recounted once more in the next (same numbers, about a second).
+
 What a mart needs in ClickHouse (ClickHouse_ddl/07_mart_tables.sql header;
 check_objects() lists what is missing):
   - the mart table PARTITION BY its day column, and `<mart>_stage` AS it;
@@ -46,6 +58,8 @@ check_objects() lists what is missing):
     rebuild);
   - `_ingested_at` and `created_date` on every source table; `_ingested_at`
     (and the key) on every lookup table;
+  - for a mart with a parent: the parent table PARTITION BY the same day
+    column, which the mart's query passes through as a GROUP BY key;
   - the bookmark table mart_refresh_state.
 """
 from __future__ import annotations
@@ -95,6 +109,7 @@ class DaywiseMart:
     lookups: tuple[Lookup | str, ...] = ()  # silver tables joined only for details; a bare name = Lookup(name)
     day_column: str = "event_date"          # the mart's day column = its partition key (holds the creation day)
     query: str | None = None                # the mart's SELECT for every day, instead of mv's (pilot / tests)
+    parent: str | None = None               # day-wise mart it is built from instead of silver: its rewritten days are this mart's changed days
 
     @property
     def stage(self) -> str:
@@ -123,6 +138,26 @@ MARTS: dict[str, DaywiseMart] = {
         "dm_household_registry", "mv_dm_household_registry",
         sources=("household_entity",),
         lookups=(Lookup("project_entity", key="project_id"),),
+    ),
+    # Its cycleIndex / age / gender come from project_task_campaign_field, whose rows
+    # are written with their task (same slice, same _ingested_at): the task's days
+    # cover them.
+    "mv_dm_smc_administered_base": DaywiseMart(
+        "dm_smc_administered_base", "mv_dm_smc_administered_base",
+        sources=("project_task_entity",),
+    ),
+    # Task campaign fields as above. A successful task without a cycleIndex of its
+    # own takes its project's: a changed project recounts the days of its tasks.
+    "mv_dm_itn_household_deliveries": DaywiseMart(
+        "dm_itn_household_deliveries", "mv_dm_itn_household_deliveries",
+        sources=("project_task_entity",),
+        lookups=(Lookup("project_entity", key="project_id"),),
+    ),
+    # Built from dm_smc_administered_base (its product rows merged), not from
+    # silver: its changed days are the days of that mart rewritten since its bookmark.
+    "mv_dm_smc_administered_by_beneficiary": DaywiseMart(
+        "dm_smc_administered_by_beneficiary", "mv_dm_smc_administered_by_beneficiary",
+        sources=(), parent="dm_smc_administered_base",
     ),
 }
 
@@ -230,6 +265,13 @@ def check_objects(client, mart: DaywiseMart) -> list[str]:
         missing -= columns.get(lookup.table, set())
         if missing:
             problems.append(f"{lookup.table} lacks {', '.join(sorted(missing))}")
+    if mart.parent:
+        if mart.parent not in tables:
+            problems.append(f"parent table {mart.parent} is missing")
+        elif tables[mart.parent][1] != mart.day_column:
+            problems.append(f"parent table {mart.parent} is not PARTITION BY {mart.day_column}")
+    elif not mart.sources:
+        problems.append("it has neither source tables nor a parent mart")
     return problems
 
 
@@ -250,18 +292,45 @@ def lookups_changed(client, mart: DaywiseMart, lower: str, upper: str, lookback_
     return changed
 
 
+def _partition_days(client, table: str, condition: str = "") -> set[date]:
+    """Days (partition values) of `table` that have an active part, optionally only parts matching `condition`."""
+    rows = client.query(
+        "SELECT DISTINCT partition FROM system.parts "
+        f"WHERE database = currentDatabase() AND table = %(table)s AND active {condition}",
+        parameters={"table": table},
+    ).result_rows
+    return {date.fromisoformat(row[0]) for row in rows}
+
+
+def parent_changed_days(client, mart: DaywiseMart, lower: str, upper: str, lookback_minutes: int) -> set[date]:
+    """Days of mart.parent rewritten in the window (a partition with an active part made
+    in it), plus the days the mart has that the parent no longer has (dropped there)."""
+    rewritten = _partition_days(
+        client, mart.parent,
+        f"AND modification_time > toDateTime64('{lower}', 3) - INTERVAL {int(lookback_minutes)} MINUTE "
+        f"AND modification_time <= toDateTime64('{upper}', 3)",
+    )
+    dropped = _partition_days(client, mart.table) - _partition_days(client, mart.parent)
+    return rewritten | dropped
+
+
 def changed_days(client, mart: DaywiseMart, lower: str, upper: str, lookback_minutes: int) -> list[date]:
-    window = _window(lower, upper, lookback_minutes)
-    parts = [f"SELECT created_date FROM {_ident(source)} WHERE {window}" for source in mart.sources]
-    for lookup in mart.lookup_specs:
-        if not lookup.key:
-            continue
-        keys = f"SELECT {_ident(lookup.key)} FROM {_ident(lookup.table)} WHERE {window}"
-        parts += [f"SELECT created_date FROM {_ident(source)} WHERE {_ident(lookup.source_column)} IN ({keys})"
-                  for source in mart.sources]
-    union = "\n    UNION ALL\n    ".join(parts)
-    sql = f"SELECT DISTINCT created_date FROM (\n    {union}\n) ORDER BY created_date"
-    return [row[0] for row in client.query(sql).result_rows]
+    days: set[date] = set()
+    if mart.sources:
+        window = _window(lower, upper, lookback_minutes)
+        parts = [f"SELECT created_date FROM {_ident(source)} WHERE {window}" for source in mart.sources]
+        for lookup in mart.lookup_specs:
+            if not lookup.key:
+                continue
+            keys = f"SELECT {_ident(lookup.key)} FROM {_ident(lookup.table)} WHERE {window}"
+            parts += [f"SELECT created_date FROM {_ident(source)} WHERE {_ident(lookup.source_column)} IN ({keys})"
+                      for source in mart.sources]
+        union = "\n    UNION ALL\n    ".join(parts)
+        sql = f"SELECT DISTINCT created_date FROM (\n    {union}\n)"
+        days.update(row[0] for row in client.query(sql).result_rows)
+    if mart.parent:
+        days |= parent_changed_days(client, mart, lower, upper, lookback_minutes)
+    return sorted(days)
 
 
 def full_rebuild(client, mart: DaywiseMart) -> None:

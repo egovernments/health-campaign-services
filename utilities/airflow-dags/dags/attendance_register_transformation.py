@@ -233,7 +233,11 @@ def _build_register_rollups(client, register_ids: list[str]) -> dict[str, dict]:
         if row.get("user_uuid"):
             info = resolved_user_info.get((row["tenant_id"], row["user_uuid"]))
             if info:
-                rollup["attendees_info"][row["user_uuid"]] = info
+                # JOINED_ROLE left out so attendees_info stays exactly as before
+                # (same rule as sql_flatten_common._resolve_user_info_json_rows)
+                rollup["attendees_info"][row["user_uuid"]] = {
+                    key: value for key, value in info.items() if key != "JOINED_ROLE"
+                }
 
     for row in staff_rows:
         rollups[row["register_id"]]["staffs_count"] += 1
