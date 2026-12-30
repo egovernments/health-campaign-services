@@ -35,4 +35,6 @@ public class Constants {
     public static String GET_REQUEST_INFO = "getRequestInfo";
 
     public static String NO_PROJECT_FACILITY_MAPPING_EXISTS = "NO_PROJECT_FACILITY_MAPPING_EXISTS";
+
+    public static String INVALID_STOCK_STATUS_CHANGE = "INVALID_STOCK_STATUS_CHANGE";
 }

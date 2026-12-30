@@ -25,6 +25,7 @@ import org.egov.stock.validator.stock.SNonExistentValidator;
 import org.egov.stock.validator.stock.SNullIdValidator;
 import org.egov.stock.validator.stock.SProductVariantIdValidator;
 import org.egov.stock.validator.stock.SReferenceIdValidator;
+import org.egov.stock.validator.stock.SReturnStatusValidator;
 import org.egov.stock.validator.stock.SRowVersionValidator;
 import org.egov.stock.validator.stock.SSenderIdReceiverIdEqualsValidator;
 import org.egov.stock.validator.stock.SUniqueEntityValidator;
@@ -63,6 +64,7 @@ public class StockService {
             || validator.getClass().equals(SNonExistentValidator.class)
             || validator.getClass().equals(SNullIdValidator.class)
             || validator.getClass().equals(SRowVersionValidator.class)
+            || validator.getClass().equals(SReturnStatusValidator.class)
             || validator.getClass().equals(SUniqueEntityValidator.class)
             || validator.getClass().equals(SReferenceIdValidator.class)
             || validator.getClass().equals(SSenderIdReceiverIdEqualsValidator.class)
