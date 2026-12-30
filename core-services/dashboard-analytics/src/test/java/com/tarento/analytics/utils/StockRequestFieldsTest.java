@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
 import org.egov.tracer.model.CustomException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,6 +18,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.dto.AggregateRequestDto;
+import com.tarento.analytics.dto.StockSummaryRequest;
 
 /** facilityFilter, searchText, transactionCounts and the new stockSummary fields, from client JSON. */
 class StockRequestFieldsTest {
@@ -91,5 +95,33 @@ class StockRequestFieldsTest {
 		assertEquals("[\"A\",\"B\"]",
 				named.path(StockSummaryAggregation.AGG_BY_TRANSACTING_FACILITY).path("terms").path("include").toString());
 		assertFalse(enhance("{\"stockSummary\":{\"facilityScope\":{},\"page\":{}}}").has("aggs"));
+	}
+
+	@Test
+	@DisplayName("stock on the way in is asked for and returned only for named facilities")
+	void incomingInTransit() throws Exception {
+		String named = "{\"stockSummary\":{\"facilityIds\":[\"D\"]}}";
+		assertTrue(enhance(named).toString().contains("inTransitCounterparty"));
+		assertFalse(enhance("{\"stockSummary\":{\"facilityScope\":{}}}").toString().contains("inTransit"));
+
+		// 1,000 sent to D and not yet accepted, 100 sent onward by D
+		JsonNode response = MAPPER.readTree("{\"aggregations\":{\"stockSummaryTyped\":{\"doc_count\":2},"
+				+ "\"stockSummaryByFacility\":{\"buckets\":[{\"key\":\"D\",\"doc_count\":1,\"byProduct\":{\"buckets\":["
+				+ "{\"key\":\"P\",\"issuedOut\":{\"doc_count\":1,\"qty\":{\"value\":100}}}]}}]},"
+				+ "\"stockSummaryByTransactingFacility\":{\"buckets\":[{\"key\":\"D\",\"doc_count\":1,\"byProduct\":{\"buckets\":["
+				+ "{\"key\":\"P\",\"inTransitCounterparty\":{\"doc_count\":1,\"qty\":{\"value\":1000}}}]}}]}}}");
+		StockSummaryRequest request = MAPPER.readValue(named, AggregateRequestDto.class).getStockSummary();
+		assertEquals("[{\"facilityId\":\"D\",\"productVariantId\":\"P\",\"totalReceived\":0,\"totalAccepted\":0,"
+				+ "\"totalIssued\":100,\"totalRejected\":0,\"totalReturned\":0,\"balance\":-100,\"totalInTransitIn\":1000}]",
+				MAPPER.valueToTree(new StockSummaryAggregation().assembleFor(response, request)).path("rows").toString());
+	}
+
+	@ParameterizedTest(name = "{0} facilities, at most {1} products")
+	@CsvSource({ "50,85", "100,42", "200,21" })
+	void productLimits(int facilities, int products) throws Exception {
+		String ids = IntStream.range(0, facilities).mapToObj(i -> "\"F" + i + "\"").collect(Collectors.joining(","));
+		String request = "{\"stockSummary\":{\"facilityIds\":[" + ids + "],\"productLimit\":%d}}";
+		enhance(String.format(request, products));
+		assertThrows(CustomException.class, () -> enhance(String.format(request, products + 1)));
 	}
 }

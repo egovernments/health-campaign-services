@@ -9,6 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.egov.tracer.model.CustomException;
 import org.slf4j.Logger;
@@ -94,7 +96,7 @@ public class StockSummaryAggregation {
 
 	/** The totals a transaction can contribute to. */
 	private enum Measure {
-		RECEIVED, ACCEPTED, ISSUED, REJECTED, RETURNED
+		RECEIVED, ACCEPTED, ISSUED, REJECTED, RETURNED, IN_TRANSIT_IN
 	}
 
 	/** One contribution: which grouping it lands under, which transactions it covers, what it adds to. */
@@ -120,6 +122,7 @@ public class StockSummaryAggregation {
 	private static final List<String> ACTIVE = Arrays.asList(STATUS_ACCEPTED, STATUS_IN_TRANSIT);
 	private static final List<String> ACCEPTED_ONLY = Collections.singletonList(STATUS_ACCEPTED);
 	private static final List<String> REJECTED_ONLY = Collections.singletonList(STATUS_REJECTED);
+	private static final List<String> IN_TRANSIT_ONLY = Collections.singletonList(STATUS_IN_TRANSIT);
 
 	/**
 	 * Transcribed from the dashboard's own arithmetic.
@@ -153,6 +156,16 @@ public class StockSummaryAggregation {
 			new Rule("rejectedSenderCounterparty", FIELD_TRANSACTING_FACILITY, ENTRY_ISSUED, REJECTED_ONLY,
 					EVENT_RECEIVED, Measure.REJECTED)));
 
+	/** Dispatches on the way to a facility. Asked for only with facilityIds, so other summaries stay as they are. */
+	private static final List<Rule> INCOMING_RULES = Collections.unmodifiableList(Arrays.asList(
+			new Rule("inTransitIn", FIELD_FACILITY, ENTRY_ISSUED, IN_TRANSIT_ONLY, EVENT_RECEIVED,
+					Measure.IN_TRANSIT_IN),
+			new Rule("inTransitCounterparty", FIELD_TRANSACTING_FACILITY, ENTRY_ISSUED, IN_TRANSIT_ONLY,
+					EVENT_DISPATCHED, Measure.IN_TRANSIT_IN)));
+
+	private static final List<Rule> RULES_WITH_INCOMING = Collections.unmodifiableList(
+			Stream.concat(RULES.stream(), INCOMING_RULES.stream()).collect(Collectors.toList()));
+
 	// ------------------------------------------------------------------ query
 
 	/**
@@ -170,17 +183,17 @@ public class StockSummaryAggregation {
 		if (request.pagingRequested()) {
 			// The pager adds the totals once it knows which facilities are on the page.
 			int pageSize = request.getPage() == null ? StockSummaryPage.DEFAULT_SIZE : request.getPage().resolvedSize();
-			requireWithinBucketBudget(pageSize, productLimit);
+			requireWithinBucketBudget(pageSize, productLimit, RULES);
 			return;
 		}
 		if (request.getFacilityIds() != null) {
-			applyForFacilities(queryRoot, request.getFacilityIds(), productLimit);
+			applyForFacilities(queryRoot, request.getFacilityIds(), productLimit, RULES_WITH_INCOMING);
 			return;
 		}
 		int facilityLimit = request.resolvedFacilityLimit();
-		requireWithinBucketBudget(facilityLimit, productLimit);
+		requireWithinBucketBudget(facilityLimit, productLimit, RULES);
 
-		addGroupings(queryRoot, facilityLimit, productLimit, null);
+		addGroupings(queryRoot, facilityLimit, productLimit, null, RULES);
 		// Facility links, read over facility pairs rather than documents, so the walk is bounded by
 		// how many facilities exist and not by campaign volume.
 		facilityScopeResolver.applyEdgeAggregation(queryRoot, request.getFacilityScope(), facilityLimit);
@@ -188,15 +201,21 @@ public class StockSummaryAggregation {
 
 	/** Totals for exactly these facilities, so none can be dropped by a limit. */
 	void applyForFacilities(ObjectNode queryRoot, List<String> facilityIds, int productLimit) {
-		requireWithinBucketBudget(facilityIds.size(), productLimit);
-		addGroupings(queryRoot, facilityIds.size(), productLimit, facilityIds);
+		applyForFacilities(queryRoot, facilityIds, productLimit, RULES);
 	}
 
-	private void addGroupings(ObjectNode queryRoot, int facilityLimit, int productLimit, List<String> facilityIds) {
+	private void applyForFacilities(ObjectNode queryRoot, List<String> facilityIds, int productLimit,
+			List<Rule> rules) {
+		requireWithinBucketBudget(facilityIds.size(), productLimit, rules);
+		addGroupings(queryRoot, facilityIds.size(), productLimit, facilityIds, rules);
+	}
+
+	private void addGroupings(ObjectNode queryRoot, int facilityLimit, int productLimit, List<String> facilityIds,
+			List<Rule> rules) {
 		ObjectNode aggs = queryRoot.with("aggs");
 		for (String[] grouping : new String[][] { { AGG_BY_FACILITY, FIELD_FACILITY },
 				{ AGG_BY_TRANSACTING_FACILITY, FIELD_TRANSACTING_FACILITY } }) {
-			ObjectNode node = groupingFor(grouping[1], facilityLimit, productLimit);
+			ObjectNode node = groupingFor(grouping[1], facilityLimit, productLimit, rules);
 			if (facilityIds != null) {
 				node.with("terms").set("include", MAPPER.valueToTree(facilityIds));
 			}
@@ -211,10 +230,10 @@ public class StockSummaryAggregation {
 	 * Worst case, one grouping builds a bucket per facility, per product under it, and per counting
 	 * rule under that — {@code F × (1 + P × (1 + rules))} — and there are two groupings.
 	 */
-	private void requireWithinBucketBudget(int facilityLimit, int productLimit) {
+	private void requireWithinBucketBudget(int facilityLimit, int productLimit, List<Rule> applied) {
 		long worstCase = 0L;
 		for (String groupField : new String[] { FIELD_FACILITY, FIELD_TRANSACTING_FACILITY }) {
-			long rules = RULES.stream().filter(rule -> rule.groupField.equals(groupField)).count();
+			long rules = applied.stream().filter(rule -> rule.groupField.equals(groupField)).count();
 			worstCase += facilityLimit * (1L + productLimit * (1L + rules));
 		}
 		if (worstCase > MAX_BUCKET_BUDGET) {
@@ -226,7 +245,7 @@ public class StockSummaryAggregation {
 		}
 	}
 
-	private ObjectNode groupingFor(String groupField, int facilityLimit, int productLimit) {
+	private ObjectNode groupingFor(String groupField, int facilityLimit, int productLimit, List<Rule> rules) {
 		ObjectNode grouping = MAPPER.createObjectNode();
 		ObjectNode terms = grouping.with("terms");
 		terms.put("field", groupField);
@@ -238,7 +257,7 @@ public class StockSummaryAggregation {
 		productTerms.put("size", productLimit);
 
 		ObjectNode measures = byProduct.with("aggs");
-		for (Rule rule : RULES) {
+		for (Rule rule : rules) {
 			if (!rule.groupField.equals(groupField)) {
 				continue;
 			}
@@ -281,7 +300,8 @@ public class StockSummaryAggregation {
 			return assemble(esResponse, null);
 		}
 		JsonNode page = esResponse == null ? null : esResponse.get(StockFacilityPager.PAGE_NODE);
-		Map<String, Object> summary = assemble(esResponse, request.getFacilityScope());
+		Map<String, Object> summary = assemble(esResponse, request.getFacilityScope(),
+				request.getFacilityIds() != null);
 		if (page == null) {
 			if (summary != null && request.getFacilityIds() != null) {
 				sortRows(summary, request.getFacilityIds());
@@ -346,6 +366,11 @@ public class StockSummaryAggregation {
 	 *         aggregation
 	 */
 	public Map<String, Object> assemble(JsonNode esResponse, com.tarento.analytics.dto.FacilityScope scope) {
+		return assemble(esResponse, scope, false);
+	}
+
+	private Map<String, Object> assemble(JsonNode esResponse, com.tarento.analytics.dto.FacilityScope scope,
+			boolean withIncoming) {
 		if (esResponse == null || !esResponse.isObject()) {
 			return null;
 		}
@@ -394,6 +419,9 @@ public class StockSummaryAggregation {
 			row.put("totalRejected", rejected);
 			row.put("totalReturned", returned);
 			row.put("balance", accepted - issued - returned);
+			if (withIncoming) {
+				row.put("totalInTransitIn", measures.getOrDefault(Measure.IN_TRANSIT_IN, 0L));
+			}
 			rows.add(row);
 		}
 
@@ -458,7 +486,7 @@ public class StockSummaryAggregation {
 					continue;
 				}
 				String cell = facilityId + KEY_SEPARATOR + productVariantId;
-				for (Rule rule : RULES) {
+				for (Rule rule : RULES_WITH_INCOMING) {
 					JsonNode measureNode = productBucket.get(rule.name);
 					if (measureNode == null) {
 						continue;
