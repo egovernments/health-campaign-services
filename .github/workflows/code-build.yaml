@@ -215,6 +215,7 @@ on:
           - airflow-taraba
           - hcm-migration
           - bauchi-transformer-fixes
+          - dhis2-hcm-clickhouse
       all_services:
         description: "Build ALL services from build-config.yml (ignores the Service pick)"
         required: false
@@ -268,6 +269,7 @@ on:
           - user-otp
           - workbench-ui
           - worker-registry
+          - campaign-data-connector
   # Auto-build on merge: only the services whose paths changed (see the resolve job).
   push:
     branches: [develop, master]
