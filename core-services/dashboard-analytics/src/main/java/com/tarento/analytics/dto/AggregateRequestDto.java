@@ -62,7 +62,7 @@ public class AggregateRequestDto {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	private FacilityFilter facilityFilter;
 
-	/** Contains-search on record id, both facility names and product name. */
+	/** Contains-search on record id, both facility names, product name and name of the user. */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	private String searchText;
 
@@ -187,6 +187,12 @@ public class AggregateRequestDto {
 	public void setStockSummary(StockSummaryRequest stockSummary) {
 		this.stockSummary = stockSummary;
 	}
+	/** True when the caller uses any of the opt-in record fields above; older callers never do. */
+	public boolean usesRecordOptions() {
+		return pagination != null || termFilters != null || rangeFilters != null || stockSummary != null
+				|| facilityFilter != null || searchText != null || transactionCounts != null;
+	}
+
 	public FacilityFilter getFacilityFilter() {
 		return facilityFilter;
 	}

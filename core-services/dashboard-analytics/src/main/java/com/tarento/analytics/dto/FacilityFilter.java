@@ -7,7 +7,7 @@ import org.egov.tracer.model.CustomException;
 /** Keeps only the stock records in which one of these facilities is the sender or the receiver. */
 public class FacilityFilter {
 
-	private static final int MAX_FACILITIES = 1000;
+	private static final int MAX_FACILITIES = 10_000;
 
 	public enum Role {
 		ANY, SENDER, RECEIVER

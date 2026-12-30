@@ -31,6 +31,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class RawResponseHandler implements IResponseHandler {
 
+	private static final int API_VERSION = 2;
+
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 	private static final ObjectMapper RAW_RESPONSE_MAPPER = new ObjectMapper()
 			.configure(com.fasterxml.jackson.databind.DeserializationFeature.USE_LONG_FOR_INTS, true)
@@ -122,6 +124,10 @@ public class RawResponseHandler implements IResponseHandler {
 
 		Map<String, Object> customData = new LinkedHashMap<>();
 		customData.put("rawResponse", transformed);
+		if (request.usesRecordOptions()) {
+			// An older service ignores these fields silently, so the caller checks for this marker.
+			customData.put("apiVersion", API_VERSION);
+		}
 
 		if (!completeness.isEmpty()) {
 			customData.put("completeness", completeness);

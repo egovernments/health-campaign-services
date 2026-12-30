@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -46,7 +47,8 @@ public class RawQueryEnhancer {
 
 	private static final int MAX_SEARCH_LENGTH = 100;
 	private static final String[] SEARCH_FIELDS = { "Data.id.keyword", "Data.facilityName.keyword",
-			"Data.transactingFacilityName.keyword", "Data.productName.keyword" };
+			"Data.transactingFacilityName.keyword", "Data.productName.keyword", "Data.nameOfUser.keyword" };
+	private static final String CAMPAIGN_NUMBER = "campaignNumber";
 
 	private static final String QUERY = "query";
 	private static final String BOOL = "bool";
@@ -89,6 +91,9 @@ public class RawQueryEnhancer {
 		if (queryRoot == null || request == null || !returnsDocuments(queryConfig)) {
 			return;
 		}
+		if (request.usesRecordOptions()) {
+			requireCampaign(request, queryConfig);
+		}
 		Set<String> allowedFields = projectedFields(queryConfig);
 		applyExplicitFilters(queryRoot, request.getTermFilters(), request.getRangeFilters(), allowedFields);
 		boolean narrowed = applyFacilityFilter(queryRoot, request.getFacilityFilter(), allowedFields)
@@ -106,6 +111,21 @@ public class RawQueryEnhancer {
 			requireAllowed(StockSummaryAggregation.FIELD_ENTRY_TYPE, allowedFields, "count");
 			requireAllowed(StockSummaryAggregation.FIELD_STATUS, allowedFields, "count");
 			transactionCountsAggregation.applyAggregation(queryRoot, true);
+		}
+	}
+
+	/** Without a campaign the query matches the records of every campaign, which looks right and is wrong. */
+	private void requireCampaign(AggregateRequestDto request, JsonNode queryConfig) {
+		boolean filtersByCampaign;
+		try {
+			filtersByCampaign = MAPPER.readTree(queryConfig.path("requestQueryMap").asText("{}")).has(CAMPAIGN_NUMBER);
+		} catch (JsonProcessingException e) {
+			throw new IllegalStateException("requestQueryMap of the chart is not valid JSON", e);
+		}
+		Object campaign = request.getFilters() == null ? null : request.getFilters().get(CAMPAIGN_NUMBER);
+		if (filtersByCampaign && (campaign == null || StringUtils.isBlank(campaign.toString())
+				|| Constants.Filters.FILTER_ALL.equals(campaign.toString()))) {
+			throw new CustomException("MISSING_CAMPAIGN_NUMBER", "filters.campaignNumber is mandatory");
 		}
 	}
 

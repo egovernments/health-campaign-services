@@ -77,7 +77,7 @@ public class StockSummaryAggregation {
 
 	static final String AGG_BY_FACILITY = "stockSummaryByFacility";
 	static final String AGG_BY_TRANSACTING_FACILITY = "stockSummaryByTransactingFacility";
-	/** Records that carry both entry type and status, the two fields every rule filters on. */
+	/** Records that carry the entry type, and the status where the rules need one. */
 	static final String AGG_TYPED = "stockSummaryTyped";
 	private static final String AGG_BY_PRODUCT = "byProduct";
 	private static final String AGG_QUANTITY = "qty";
@@ -156,7 +156,7 @@ public class StockSummaryAggregation {
 			new Rule("rejectedSenderCounterparty", FIELD_TRANSACTING_FACILITY, ENTRY_ISSUED, REJECTED_ONLY,
 					EVENT_RECEIVED, Measure.REJECTED)));
 
-	/** Dispatches on the way to a facility. Asked for only with facilityIds, so other summaries stay as they are. */
+	/** Dispatches on the way to a facility. Asked for only with facilityIds or a page; older summaries stay as they are. */
 	private static final List<Rule> INCOMING_RULES = Collections.unmodifiableList(Arrays.asList(
 			new Rule("inTransitIn", FIELD_FACILITY, ENTRY_ISSUED, IN_TRANSIT_ONLY, EVENT_RECEIVED,
 					Measure.IN_TRANSIT_IN),
@@ -183,11 +183,11 @@ public class StockSummaryAggregation {
 		if (request.pagingRequested()) {
 			// The pager adds the totals once it knows which facilities are on the page.
 			int pageSize = request.getPage() == null ? StockSummaryPage.DEFAULT_SIZE : request.getPage().resolvedSize();
-			requireWithinBucketBudget(pageSize, productLimit, RULES);
+			requireWithinBucketBudget(pageSize, productLimit, RULES_WITH_INCOMING);
 			return;
 		}
 		if (request.getFacilityIds() != null) {
-			applyForFacilities(queryRoot, request.getFacilityIds(), productLimit, RULES_WITH_INCOMING);
+			applyForFacilities(queryRoot, request.getFacilityIds(), productLimit);
 			return;
 		}
 		int facilityLimit = request.resolvedFacilityLimit();
@@ -201,13 +201,8 @@ public class StockSummaryAggregation {
 
 	/** Totals for exactly these facilities, so none can be dropped by a limit. */
 	void applyForFacilities(ObjectNode queryRoot, List<String> facilityIds, int productLimit) {
-		applyForFacilities(queryRoot, facilityIds, productLimit, RULES);
-	}
-
-	private void applyForFacilities(ObjectNode queryRoot, List<String> facilityIds, int productLimit,
-			List<Rule> rules) {
-		requireWithinBucketBudget(facilityIds.size(), productLimit, rules);
-		addGroupings(queryRoot, facilityIds.size(), productLimit, facilityIds, rules);
+		requireWithinBucketBudget(facilityIds.size(), productLimit, RULES_WITH_INCOMING);
+		addGroupings(queryRoot, facilityIds.size(), productLimit, facilityIds, RULES_WITH_INCOMING);
 	}
 
 	private void addGroupings(ObjectNode queryRoot, int facilityLimit, int productLimit, List<String> facilityIds,
@@ -223,7 +218,11 @@ public class StockSummaryAggregation {
 		}
 		ArrayNode typed = (ArrayNode) aggs.with(AGG_TYPED).with("filter").with("bool").withArray("filter");
 		typed.addObject().with("exists").put("field", FIELD_ENTRY_TYPE);
-		typed.addObject().with("exists").put("field", FIELD_STATUS);
+		// Receipts and adjustments may have no status, so only issued and returned records need one.
+		ArrayNode either = (ArrayNode) typed.addObject().with("bool").put("minimum_should_match", 1).withArray("should");
+		either.addObject().with("exists").put("field", FIELD_STATUS);
+		ArrayNode needsStatus = (ArrayNode) either.addObject().with("bool").withArray("must_not");
+		((ArrayNode) needsStatus.addObject().with("terms").withArray(FIELD_ENTRY_TYPE)).add(ENTRY_ISSUED).add(ENTRY_RETURNED);
 	}
 
 	/**
@@ -301,7 +300,7 @@ public class StockSummaryAggregation {
 		}
 		JsonNode page = esResponse == null ? null : esResponse.get(StockFacilityPager.PAGE_NODE);
 		Map<String, Object> summary = assemble(esResponse, request.getFacilityScope(),
-				request.getFacilityIds() != null);
+				request.getFacilityIds() != null || page != null);
 		if (page == null) {
 			if (summary != null && request.getFacilityIds() != null) {
 				sortRows(summary, request.getFacilityIds());

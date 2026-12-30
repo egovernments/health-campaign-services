@@ -69,7 +69,7 @@ class QueryServiceImplRawTest {
 	private AggregateRequestDto baseRequest() {
 		AggregateRequestDto request = new AggregateRequestDto();
 		request.setModuleLevel("HOME");
-		request.setFilters(new HashMap<>());
+		request.setFilters(new HashMap<>(Collections.singletonMap("campaignNumber", "C-1")));
 		return request;
 	}
 

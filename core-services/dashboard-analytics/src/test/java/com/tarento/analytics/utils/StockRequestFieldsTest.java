@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -69,7 +70,7 @@ class StockRequestFieldsTest {
 	@DisplayName("wildcard characters typed by the user are searched as plain text")
 	void wildcardsAreEscaped() throws Exception {
 		JsonNode should = enhance("{\"searchText\":\" a*b?c\\\\d \"}").at("/query/bool/filter/0/bool/should");
-		assertEquals(4, should.size());
+		assertEquals(5, should.size());
 		assertEquals("*a\\*b\\?c\\\\d*", should.get(0).path("wildcard").path("Data.id.keyword").path("value").asText());
 	}
 
@@ -123,5 +124,17 @@ class StockRequestFieldsTest {
 		String request = "{\"stockSummary\":{\"facilityIds\":[" + ids + "],\"productLimit\":%d}}";
 		enhance(String.format(request, products));
 		assertThrows(CustomException.class, () -> enhance(String.format(request, products + 1)));
+	}
+
+	@ParameterizedTest(name = "filters {0}")
+	@ValueSource(strings = { "{}", "{\"campaignNumber\":\"\"}", "{\"campaignNumber\":\"*\"}" })
+	void campaignIsMandatoryForTheNewFields(String filters) throws Exception {
+		String chart = "{\"transformData\":\"rawDocuments\",\"requestQueryMap\":\"{\\\"campaignNumber\\\":\\\"Data.campaignNumber.keyword\\\"}\"}";
+		String request = "{\"filters\":" + filters + ",\"pagination\":{\"size\":10}}";
+		assertEquals("MISSING_CAMPAIGN_NUMBER",
+				assertThrows(CustomException.class, () -> enhance(request, chart)).getCode());
+		// Older requests are left as they are.
+		enhance("{\"filters\":" + filters + "}", chart);
+		enhance("{\"filters\":{\"campaignNumber\":\"C-1\"},\"pagination\":{\"size\":10}}", chart);
 	}
 }
