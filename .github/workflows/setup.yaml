@@ -32,6 +32,12 @@ on:
         options:
           - master
           - develop
+          - HCMPRE-4746-commodity-dashboard
+          - refresh-marts-dag
+          - analytics-raw-response-transform-commodity-dashboard
+          - dhis2-hcm-clickhouse
+          - hruthvikl-egov-patch-2
+          - HCMPRE-2526-individual-kafka-clients-upgrade
           - customize-2.1/project-factory-prod-bulkmapping
           - feature/bank-validation-mdms
           - HCMPRE-4821-bank-validation-mdms
@@ -166,7 +172,6 @@ on:
           - worker-area-dashboard
           - worker-area-transformer
           - chad-polio-admin-console-changes
-          - analytics-raw-response-transform-commodity-dashboard
           - customize-2.1-individual
           - HDDF-5226
           - master-excel-pf-fix
@@ -225,11 +230,6 @@ on:
           - HCMPRE-2023-RestTemplate-KafkaCorrelationId
           - HDDF-5226-ERROR-PATCH-TRANSFORMER
           - household-java-25-upgrade
-          - airflow-analysis-stock-report
-          - master-nigeria-finalpull
-          - analytics-es8-auth
-          - master-impel-dump
-          - HDDF-1277
 jobs:
   setup:
     uses: egovernments/DIGIT-DevOps/.github/workflows/reusable-setup.yaml@reusable-build-v1
