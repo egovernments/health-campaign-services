@@ -1,6 +1,7 @@
 package com.tarento.analytics.utils;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +47,7 @@ public class RawQueryEnhancer {
 	private TransactionCountsAggregation transactionCountsAggregation = new TransactionCountsAggregation();
 
 	private static final int MAX_SEARCH_LENGTH = 100;
+	private static final String REGEXP_OPERATORS = ".?+*|{}[]()\"\\#@&<>~";
 	private static final String[] SEARCH_FIELDS = { "Data.id.keyword", "Data.facilityName.keyword",
 			"Data.transactingFacilityName.keyword", "Data.productName.keyword", "Data.nameOfUser.keyword" };
 	private static final String CAMPAIGN_NUMBER = "campaignNumber";
@@ -124,7 +126,7 @@ public class RawQueryEnhancer {
 		}
 		Object campaign = request.getFilters() == null ? null : request.getFilters().get(CAMPAIGN_NUMBER);
 		if (filtersByCampaign && (campaign == null || StringUtils.isBlank(campaign.toString())
-				|| Constants.Filters.FILTER_ALL.equals(campaign.toString()))) {
+				|| Constants.Filters.FILTER_ALL.equals(campaign.toString()) || Collections.emptyList().equals(campaign))) {
 			throw new CustomException("MISSING_CAMPAIGN_NUMBER", "filters.campaignNumber is mandatory");
 		}
 	}
@@ -182,17 +184,37 @@ public class RawQueryEnhancer {
 			throw new CustomException("INVALID_SEARCH_TEXT",
 					"searchText can have at most " + MAX_SEARCH_LENGTH + " characters");
 		}
-		// * and ? typed by the user are plain characters, not wildcards.
-		String pattern = "*" + text.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?") + "*";
+		String pattern = containsPattern(text);
 		ObjectNode condition = MAPPER.createObjectNode();
 		condition.with(BOOL).put("minimum_should_match", 1);
 		ArrayNode should = (ArrayNode) condition.with(BOOL).withArray("should");
 		for (String field : SEARCH_FIELDS) {
 			requireAllowed(field, allowedFields, "search");
-			should.addObject().with("wildcard").with(field).put("value", pattern).put("case_insensitive", true);
+			should.addObject().with("regexp").with(field).put("value", pattern).put("flags", "NONE");
 		}
 		queryRoot.with(QUERY).with(BOOL).withArray(FILTER).add(condition);
 		return true;
+	}
+
+	/**
+	 * Every letter is given in both forms, because case_insensitive of Elasticsearch works only for English letters.
+	 * All other characters are plain text.
+	 */
+	private static String containsPattern(String text) {
+		StringBuilder pattern = new StringBuilder(".*");
+		text.codePoints().forEach(character -> {
+			int lower = Character.toLowerCase(character);
+			int upper = Character.toUpperCase(character);
+			if (lower != upper) {
+				pattern.append('[').appendCodePoint(lower).appendCodePoint(upper).append(']');
+				return;
+			}
+			if (REGEXP_OPERATORS.indexOf(character) >= 0) {
+				pattern.append('\\');
+			}
+			pattern.appendCodePoint(character);
+		});
+		return pattern.append(".*").toString();
 	}
 
 	/**

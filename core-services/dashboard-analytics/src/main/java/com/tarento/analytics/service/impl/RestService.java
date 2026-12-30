@@ -74,6 +74,12 @@ public class RestService {
         return responseNode;
     }
 
+    /** The search store answers with success also when only some of its shards could answer in time. */
+    public static boolean isPartial(JsonNode response) {
+        return response != null && (response.path("_shards").path("failed").asInt() > 0
+                || response.path("timed_out").asBoolean());
+    }
+
     /**
      * makes a client rest api call of Http POST option
      * @param uri

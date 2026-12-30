@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -216,7 +217,12 @@ public class StockSummaryAggregation {
 			}
 			aggs.set(grouping[0], node);
 		}
-		ArrayNode typed = (ArrayNode) aggs.with(AGG_TYPED).with("filter").with("bool").withArray("filter");
+		addTypedCheck(queryRoot);
+	}
+
+	/** Counts the records that have the fields the totals need, to tell "nothing to add up" from "no data". */
+	void addTypedCheck(ObjectNode queryRoot) {
+		ArrayNode typed = (ArrayNode) queryRoot.with("aggs").with(AGG_TYPED).with("filter").with("bool").withArray("filter");
 		typed.addObject().with("exists").put("field", FIELD_ENTRY_TYPE);
 		// Receipts and adjustments may have no status, so only issued and returned records need one.
 		ArrayNode either = (ArrayNode) typed.addObject().with("bool").put("minimum_should_match", 1).withArray("should");
@@ -333,6 +339,9 @@ public class StockSummaryAggregation {
 			result.put("rows", new ArrayList<>());
 			result.put("facilitiesDropped", false);
 			result.put("productsDropped", false);
+			if (esResponse.path("hits").path("total").path(VALUE).asLong() > 0L && nothingTyped(esResponse.path("aggregations"))) {
+				result.put("noMeasuresMatched", true);
+			}
 		} else {
 			sortRows(summary, order);
 			result.putAll(summary);
@@ -390,8 +399,9 @@ public class StockSummaryAggregation {
 			if (node.path(SUM_OTHER_DOC_COUNT).asLong(0L) > 0L) {
 				facilitiesDropped = true;
 			}
-			accumulate(node, totals, signals);
+			accumulate(grouping, node, totals, signals);
 		}
+		totals.keySet().removeIf(signals::halfCounted);
 
 		FacilityScopeResolver.Scope resolved = facilityScopeResolver.resolve(esResponse, scope);
 		Set<String> allowed = resolved == null ? null : resolved.getFacilityIds();
@@ -430,8 +440,7 @@ public class StockSummaryAggregation {
 		// check that environment sees an empty summary indistinguishable from a quiet campaign.
 		// A facility whose only shipment is still on the way also matches no rule, so records that do
 		// carry both fields rule this out.
-		boolean noMeasuresMatched = signals.facilityDocs > 0L && signals.ruleMatchedDocs == 0L
-				&& aggregations.path(AGG_TYPED).path(DOC_COUNT).asLong(0L) == 0L;
+		boolean noMeasuresMatched = signals.facilityDocs > 0L && signals.ruleMatchedDocs == 0L && nothingTyped(aggregations);
 
 		Map<String, Object> result = new LinkedHashMap<>();
 		result.put("rows", rows);
@@ -449,9 +458,9 @@ public class StockSummaryAggregation {
 
 		if (facilitiesDropped || signals.productsDropped || (resolved != null && !resolved.isComplete())) {
 			logger.error("Incomplete stock summary: facilitiesDropped={}, productsDropped={}, scopeComplete={}. "
-					+ "Rows may be missing AND the balances of rows that are shown may be understated, because "
-					+ "the two groupings truncate independently. Lower the limits' product per request and page "
-					+ "facilities across requests.",
+					+ "Rows may be missing, and when facilities were dropped the balances of rows that are shown may "
+					+ "be understated, because the two groupings truncate independently. Lower the limits' product "
+					+ "per request and page facilities across requests.",
 					facilitiesDropped, signals.productsDropped, resolved == null || resolved.isComplete());
 		}
 		if (noMeasuresMatched) {
@@ -462,22 +471,37 @@ public class StockSummaryAggregation {
 		return result;
 	}
 
+	private static boolean nothingTyped(JsonNode aggregations) {
+		return aggregations.path(AGG_TYPED).path(DOC_COUNT).asLong(0L) == 0L;
+	}
+
 	/** What was seen while reading the buckets back, beyond the totals themselves. */
 	private static final class ReadSignals {
 		private boolean productsDropped;
 		private long facilityDocs;
 		private long ruleMatchedDocs;
+		/** Facility and product of each grouping, only for facilities where that grouping left products out. */
+		private final Map<String, Set<String>> shownCells = new HashMap<>();
+
+		/** A product left out of one grouping and present in the other has only half of its numbers. */
+		private boolean halfCounted(String cell) {
+			String facilityId = cell.substring(0, cell.indexOf(KEY_SEPARATOR) + 1);
+			return Stream.of(AGG_BY_FACILITY, AGG_BY_TRANSACTING_FACILITY).map(name -> shownCells.get(facilityId + name))
+					.anyMatch(shown -> shown != null && !shown.contains(cell));
+		}
 	}
 
-	private void accumulate(JsonNode grouping, Map<String, Map<Measure, Long>> totals, ReadSignals signals) {
+	private void accumulate(String name, JsonNode grouping, Map<String, Map<Measure, Long>> totals, ReadSignals signals) {
 		for (JsonNode facilityBucket : grouping.path(BUCKETS)) {
 			String facilityId = facilityBucket.path(KEY).asText();
 			if (facilityId.isEmpty()) {
 				continue;
 			}
 			signals.facilityDocs += facilityBucket.path(DOC_COUNT).asLong(0L);
+			Set<String> shown = new HashSet<>();
 			if (facilityBucket.path(AGG_BY_PRODUCT).path(SUM_OTHER_DOC_COUNT).asLong(0L) > 0L) {
 				signals.productsDropped = true;
+				signals.shownCells.put(facilityId + KEY_SEPARATOR + name, shown);
 			}
 			for (JsonNode productBucket : facilityBucket.path(AGG_BY_PRODUCT).path(BUCKETS)) {
 				String productVariantId = productBucket.path(KEY).asText();
@@ -485,6 +509,7 @@ public class StockSummaryAggregation {
 					continue;
 				}
 				String cell = facilityId + KEY_SEPARATOR + productVariantId;
+				shown.add(cell);
 				for (Rule rule : RULES_WITH_INCOMING) {
 					JsonNode measureNode = productBucket.get(rule.name);
 					if (measureNode == null) {

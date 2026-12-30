@@ -66,12 +66,19 @@ class StockRequestFieldsTest {
 				"{\"stockSummary\":{\"facilityScope\":{},\"page\":{},\"facilitySearchText\":\"" + text + "\"}}")).getCode());
 	}
 
-	@Test
-	@DisplayName("wildcard characters typed by the user are searched as plain text")
-	void wildcardsAreEscaped() throws Exception {
-		JsonNode should = enhance("{\"searchText\":\" a*b?c\\\\d \"}").at("/query/bool/filter/0/bool/should");
+	@ParameterizedTest(name = "{0}")
+	@CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+			" a*b?c\\\\d  | .*[aA]\\*[bB]\\?[cC]\\\\[dD].*",
+			"x.(1)[2]\\\"~ | .*[xX]\\.\\(1\\)\\[2\\]\\\"\\~.*",
+			"D\u00c9P\u00d4T 7-a | .*[dD][\u00e9\u00c9][pP][\u00f4\u00d4][tT] 7-[aA].*",
+			"\u0441\u041a | .*[\u0441\u0421][\u043a\u041a].*" })
+	@DisplayName("search is plain text and capital or small letters are the same in every language")
+	void searchPattern(String text, String pattern) throws Exception {
+		JsonNode should = enhance("{\"searchText\":\"" + text + "\"}").at("/query/bool/filter/0/bool/should");
 		assertEquals(5, should.size());
-		assertEquals("*a\\*b\\?c\\\\d*", should.get(0).path("wildcard").path("Data.id.keyword").path("value").asText());
+		JsonNode regexp = should.get(0).path("regexp").path("Data.id.keyword");
+		assertEquals(pattern, regexp.path("value").asText());
+		assertEquals("NONE", regexp.path("flags").asText());
 	}
 
 	@Test
@@ -127,7 +134,7 @@ class StockRequestFieldsTest {
 	}
 
 	@ParameterizedTest(name = "filters {0}")
-	@ValueSource(strings = { "{}", "{\"campaignNumber\":\"\"}", "{\"campaignNumber\":\"*\"}" })
+	@ValueSource(strings = { "{}", "{\"campaignNumber\":\"\"}", "{\"campaignNumber\":\"*\"}", "{\"campaignNumber\":[]}" })
 	void campaignIsMandatoryForTheNewFields(String filters) throws Exception {
 		String chart = "{\"transformData\":\"rawDocuments\",\"requestQueryMap\":\"{\\\"campaignNumber\\\":\\\"Data.campaignNumber.keyword\\\"}\"}";
 		String request = "{\"filters\":" + filters + ",\"pagination\":{\"size\":10}}";

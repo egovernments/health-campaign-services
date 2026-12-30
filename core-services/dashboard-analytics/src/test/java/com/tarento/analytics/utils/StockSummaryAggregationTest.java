@@ -188,6 +188,27 @@ class StockSummaryAggregationTest {
 	}
 
 	@Test
+	@DisplayName("a product cut from one grouping only is left out, not shown with half of its numbers")
+	@SuppressWarnings("unchecked")
+	void halfCountedProductsAreLeftOut() throws Exception {
+		String issued = "\"issuedOut\":{\"doc_count\":1,\"qty\":{\"value\":30}}";
+		String received = "\"receivedCounterparty\":{\"doc_count\":1,\"qty\":{\"value\":100}}";
+		String bucket = "\":{\"sum_other_doc_count\":0,\"buckets\":[{\"key\":\"F1\",\"doc_count\":5,\"byProduct\":{\"sum_other_doc_count\":";
+		JsonNode response = MAPPER.readTree("{\"aggregations\":{\"" + StockSummaryAggregation.AGG_BY_FACILITY + bucket
+				+ "0,\"buckets\":[{\"key\":\"P1\"," + issued + "},{\"key\":\"P2\"," + issued + "}]}}]},\""
+				+ StockSummaryAggregation.AGG_BY_TRANSACTING_FACILITY + bucket
+				+ "3,\"buckets\":[{\"key\":\"P2\"," + received + "}]}}]}}}");
+
+		Map<String, Object> assembled = assembleAll(response);
+
+		List<Map<String, Object>> rows = (List<Map<String, Object>>) assembled.get("rows");
+		assertEquals(1, rows.size());
+		assertEquals("P2", rows.get(0).get("productVariantId"));
+		assertEquals(70L, rows.get(0).get("balance"));
+		assertEquals(Boolean.TRUE, assembled.get("productsDropped"));
+	}
+
+	@Test
 	@DisplayName("transactions in scope but matching no counting rule raise the enrichment alarm")
 	void enrichmentAbsenceIsReported() throws Exception {
 		// Facility buckets carry documents, yet every rule filter matched zero of them — the shape an

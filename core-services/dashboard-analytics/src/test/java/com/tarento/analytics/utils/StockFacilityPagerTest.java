@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -23,12 +24,14 @@ import com.tarento.analytics.dto.StockSummaryPage;
 import com.tarento.analytics.dto.StockSummaryRequest;
 import com.tarento.analytics.service.impl.RestService;
 
-/** ROOT ships to B and A, A ships to staff member U. X ships to Y and is not below ROOT. */
+/** ROOT ships to B and A, A ships to staff member U (login zoe.01, name Azim). X ships to Y and is not below ROOT. */
 class StockFacilityPagerTest {
 
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 	private final StockFacilityPager pager = new StockFacilityPager();
 	private boolean refuse;
+	private boolean partial;
+	private String walkQuery;
 
 	@BeforeEach
 	void setUp() {
@@ -43,16 +46,23 @@ class StockFacilityPagerTest {
 	private JsonNode answer(String query) {
 		String groups = "";
 		if (query.contains("\"event\"")) {
+			walkQuery = query;
 			groups = link("DISPATCHED", "ROOT", "B") + "," + link("RECEIVED", "A", "ROOT") + ","
 					+ link("DISPATCHED", "A", "U") + "," + link("DISPATCHED", "X", "Y");
+			if (!query.contains("\"ISSUED\"")) {
+				// A returned to ROOT, C saved a receipt, and one record has no other side.
+				groups += "," + link("RETURNED", "RECEIVED", "A", "ROOT") + "," + link("RECEIPT", "RECEIVED", "C", "ROOT")
+						+ ",{\"key\":{\"event\":\"DISPATCHED\",\"facility\":\"D\",\"other\":null,\"type\":\"LOSS\"}}";
+			}
 		} else if (query.contains("Data.transactingFacilityName.keyword")) {
 			groups = name("A", "Old Alpha", 1) + "," + name("A", "alpha store", 2) + "," + name("B", "Beta Store", 1)
-					+ "," + name("U", "U", 9);
+					+ "," + name("U", "zoe.01", 9).replace("\"name\"", "\"type\":\"STAFF\",\"name\"");
 		} else if (query.contains("Data.nameOfUser.keyword")) {
 			groups = name("U", "Azim", 1);
 		}
 		try {
-			return MAPPER.readTree("{\"aggregations\":{\"groups\":{\"buckets\":[" + groups + "]}}}");
+			return MAPPER.readTree("{\"_shards\":{\"total\":3,\"failed\":" + (partial ? 1 : 0)
+					+ "},\"aggregations\":{\"groups\":{\"buckets\":[" + groups + "]}}}");
 		} catch (Exception ex) {
 			throw new IllegalStateException(ex);
 		}
@@ -60,6 +70,10 @@ class StockFacilityPagerTest {
 
 	private static String link(String event, String facility, String other) {
 		return "{\"key\":{\"event\":\"" + event + "\",\"facility\":\"" + facility + "\",\"other\":\"" + other + "\"}}";
+	}
+
+	private static String link(String type, String event, String facility, String other) {
+		return link(event, facility, other).replace("{\"key\":{", "{\"key\":{\"type\":\"" + type + "\",");
 	}
 
 	private static String name(String id, String name, int time) {
@@ -110,12 +124,39 @@ class StockFacilityPagerTest {
 	@DisplayName("search looks in the name and the id and changes the total")
 	void searchNarrowsTheList() {
 		assertEquals(List.of("B"), ids(pager.prepare("stock", query(), request(50, null, "BETA"))));
-		assertEquals(List.of("U"), ids(pager.prepare("stock", query(), request(50, null, "azi"))));
+		assertEquals(List.of("U"), ids(pager.prepare("stock", query(), request(50, null, "azi"))), "staff by user name");
+		assertEquals(List.of("U"), ids(pager.prepare("stock", query(), request(50, null, "ZOE"))), "staff by login name");
+		assertEquals(0, pager.prepare("stock", query(), request(50, null, "zzz")).get("totalFacilities").asInt());
+	}
 
+	@Test
+	@DisplayName("a user without an own facility gets the receivers of every record, returns too")
+	void receiversOfEveryRecord() {
+		StockSummaryRequest request = request(50, null, null);
+		request.setFacilityScope(new FacilityScope());
+		assertEquals(Set.of("A", "B", "C", "U", "Y", "ROOT"), Set.copyOf(ids(pager.prepare("stock", query(), request))));
+
+		pager.prepare("stock", query(), request(50, null, null));
+		assertTrue(walkQuery.contains("\"ISSUED\""), "from an own facility only dispatches are followed");
+	}
+
+	@Test
+	@DisplayName("an empty page says when the records have no entry type")
+	void emptyPageStillChecksTheEntryType() throws Exception {
+		StockSummaryRequest request = request(50, null, "zzz");
 		ObjectNode query = query();
-		JsonNode none = pager.prepare("stock", query, request(50, null, "zzz"));
-		assertEquals(0, none.get("totalFacilities").asInt());
-		assertFalse(query.has("aggs"), "no totals are asked for when no facility matches");
+		JsonNode page = pager.prepare("stock", query, request);
+		assertEquals(1, query.path("aggs").size());
+		assertTrue(query.path("aggs").has(StockSummaryAggregation.AGG_TYPED), "no totals are asked for");
+
+		for (int typed : new int[] { 0, 4 }) {
+			JsonNode response = MAPPER.readTree("{\"hits\":{\"total\":{\"value\":7}},\"aggregations\":{\""
+					+ StockSummaryAggregation.AGG_TYPED + "\":{\"doc_count\":" + typed + "}}}");
+			pager.attach(response, page);
+			Map<String, Object> summary = new StockSummaryAggregation().assembleFor(response, request);
+			assertEquals(typed == 0 ? true : null, summary.get("noMeasuresMatched"));
+			assertEquals(List.of(), summary.get("rows"));
+		}
 	}
 
 	@Test
@@ -123,6 +164,9 @@ class StockFacilityPagerTest {
 	void refusedLookupGivesNoPage() {
 		refuse = true;
 		assertNull(pager.prepare("stock", query(), request(50, null, null)));
+		refuse = false;
+		partial = true;
+		assertNull(pager.prepare("stock", query(), request(50, null, null)), "answered by only some of the shards");
 	}
 
 	@Test

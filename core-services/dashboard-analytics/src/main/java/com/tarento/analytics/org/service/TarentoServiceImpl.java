@@ -76,7 +76,8 @@ public class TarentoServiceImpl implements ClientService {
 
 
 	@Override
-	@Cacheable(value="versions", key="#request.hashKey")
+	// Lists and totals must show a change at once, for example an accepted return.
+	@Cacheable(value="versions", key="#request.hashKey", condition="!#request.usesRecordOptions()")
 	public AggregateDto getAggregatedData(AggregateRequestDto request, List<RoleDto> roles) throws AINException, IOException {
 		// Read visualization Code
 		String internalChartId = request.getVisualizationCode();
@@ -210,6 +211,11 @@ public class TarentoServiceImpl implements ClientService {
 					// A refused facility lookup is reported like any other refused query: no response.
 					JsonNode aggrNode = paged && facilityPage == null ? null
 							: restService.search(indexName, queryStr, aggregationFilterPath);
+					if (isRawResponse && request.usesRecordOptions() && RestService.isPartial(aggrNode)) {
+						// Totals of a part of the data look right and are wrong, so report the query as failed.
+						logger.error("Partial answer from the search store for index {}: {}", indexName, aggrNode.path("_shards"));
+						aggrNode = null;
+					}
 					stockFacilityPager.attach(aggrNode, facilityPage);
 					String responseKey = datasetKey;
 					if(nodes.has(responseKey)) {

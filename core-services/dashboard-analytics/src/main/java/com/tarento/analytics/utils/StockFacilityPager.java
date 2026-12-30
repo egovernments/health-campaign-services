@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -42,6 +43,7 @@ public class StockFacilityPager {
 	private static final String FIELD_CREATED_TIME = "Data.createdTime";
 	private static final String FACILITY = "facility";
 	private static final String OTHER = "other";
+	private static final String TYPE = "type";
 
 	@Autowired
 	private RestService restService;
@@ -86,64 +88,77 @@ public class StockFacilityPager {
 	}
 
 	private FacilityScopeResolver.Scope walkShipments(String indexName, JsonNode query, StockSummaryRequest request) {
-		ObjectNode issued = MAPPER.createObjectNode();
-		issued.with("bool").withArray("filter").add(query).add(
-				term(StockSummaryAggregation.FIELD_ENTRY_TYPE, "ISSUED"));
+		JsonNode records = query;
+		// A user without an own facility gets the receivers of every record, returns too, same as on the screen today.
+		if (request.getFacilityScope().hasRoots()) {
+			ObjectNode issued = MAPPER.createObjectNode();
+			issued.with("bool").withArray("filter").add(query).add(
+					term(StockSummaryAggregation.FIELD_ENTRY_TYPE, "ISSUED"));
+			records = issued;
+		}
 
 		Map<String, Set<String>> shippedTo = new HashMap<>();
 		Set<String> receivers = new HashSet<>();
-		boolean complete = forEachGroup(indexName, issued, null, group -> {
-			JsonNode key = group.get("key");
-			String event = key.path("event").asText();
-			String facility = key.path(FACILITY).asText();
-			String other = key.path(OTHER).asText();
-			boolean received = "RECEIVED".equals(event);
-			if (facility.isEmpty() || other.isEmpty() || !(received || "DISPATCHED".equals(event))) {
-				return;
-			}
+		boolean complete = forEachGroup(indexName, records, null, group -> {
+			String facility = keyOf(group, FACILITY);
+			String other = keyOf(group, OTHER);
+			// A return keeps the sender in the facility field, whoever saved it.
+			boolean received = "RECEIVED".equals(keyOf(group, "event")) && !"RETURNED".equals(keyOf(group, TYPE));
 			String sender = received ? other : facility;
 			String receiver = received ? facility : other;
-			shippedTo.computeIfAbsent(sender, k -> new LinkedHashSet<>()).add(receiver);
+			if (receiver.isEmpty()) {
+				return;
+			}
 			receivers.add(receiver);
+			if (!sender.isEmpty()) {
+				shippedTo.computeIfAbsent(sender, k -> new LinkedHashSet<>()).add(receiver);
+			}
 		}, "event", StockSummaryAggregation.FIELD_EVENT_TYPE, FACILITY, StockSummaryAggregation.FIELD_FACILITY,
-				OTHER, StockSummaryAggregation.FIELD_TRANSACTING_FACILITY);
+				OTHER, StockSummaryAggregation.FIELD_TRANSACTING_FACILITY, TYPE, StockSummaryAggregation.FIELD_ENTRY_TYPE);
 		return facilityScopeResolver.walk(shippedTo, receivers, request.getFacilityScope(), complete);
 	}
 
-	/** Adds a name to each facility. Staff have no facility name, so they are sorted by user name. */
+	/** Adds a name to each facility. The facility name of staff is only the login name, so they are sorted by user name. */
 	private List<ObjectNode> describe(String indexName, JsonNode query, Set<String> facilityIds) {
 		if (facilityIds.isEmpty()) {
 			return Collections.emptyList();
 		}
 		Map<String, String> names = new HashMap<>();
 		Map<String, Double> nameTimes = new HashMap<>();
+		Set<String> staff = new HashSet<>();
 		latestNames(indexName, query, facilityIds, StockSummaryAggregation.FIELD_FACILITY, "Data.facilityName.keyword",
-				names, nameTimes);
+				"Data.facilityType.keyword", names, nameTimes, staff);
 		latestNames(indexName, query, facilityIds, StockSummaryAggregation.FIELD_TRANSACTING_FACILITY,
-				"Data.transactingFacilityName.keyword", names, nameTimes);
+				"Data.transactingFacilityName.keyword", "Data.transactingFacilityType.keyword", names, nameTimes, staff);
 		Map<String, String> users = new HashMap<>();
 		latestNames(indexName, query, facilityIds, StockSummaryAggregation.FIELD_FACILITY, "Data.nameOfUser.keyword",
-				users, new HashMap<>());
+				"Data.facilityType.keyword", users, new HashMap<>(), staff);
 
 		List<ObjectNode> facilities = new ArrayList<>(facilityIds.size());
 		for (String id : facilityIds) {
+			String name = names.getOrDefault(id, id);
+			String shownName = staff.contains(id) || !names.containsKey(id) ? users.getOrDefault(id, name) : name;
 			ObjectNode facility = MAPPER.createObjectNode();
 			facility.put("facilityId", id);
-			facility.put("facilityName", names.getOrDefault(id, id));
+			facility.put("facilityName", name);
 			facility.put("nameOfUser", users.get(id));
-			facility.put("sortName", names.getOrDefault(id, users.getOrDefault(id, id)).toLowerCase(Locale.ROOT));
+			facility.put("sortName", StringUtils.stripAccents(shownName.toLowerCase(Locale.ROOT)));
+			facility.put("searchText", String.join("\n", shownName, name, id).toLowerCase(Locale.ROOT));
 			facilities.add(facility);
 		}
 		return facilities;
 	}
 
 	private void latestNames(String indexName, JsonNode query, Set<String> facilityIds, String idField, String nameField,
-			Map<String, String> names, Map<String, Double> times) {
+			String typeField, Map<String, String> names, Map<String, Double> times, Set<String> staff) {
 		ObjectNode latest = MAPPER.createObjectNode();
 		latest.with("latest").with("max").put("field", FIELD_CREATED_TIME);
 		forEachGroup(indexName, query, latest, group -> {
-			String id = group.path("key").path(FACILITY).asText();
-			String name = group.path("key").path("name").asText();
+			String id = keyOf(group, FACILITY);
+			String name = keyOf(group, "name");
+			if ("STAFF".equals(keyOf(group, TYPE))) {
+				staff.add(id);
+			}
 			// The index stores the id as the name when no real name was found.
 			if (name.trim().isEmpty() || name.equals(id) || !facilityIds.contains(id)) {
 				return;
@@ -153,7 +168,7 @@ public class StockFacilityPager {
 				times.put(id, time);
 				names.put(id, name);
 			}
-		}, FACILITY, idField, "name", nameField);
+		}, FACILITY, idField, "name", nameField, TYPE, typeField);
 	}
 
 	private JsonNode buildPage(ObjectNode queryRoot, StockSummaryRequest request, FacilityScopeResolver.Scope scope,
@@ -161,8 +176,7 @@ public class StockFacilityPager {
 		String search = request.resolvedFacilitySearchText();
 		List<ObjectNode> matched = new ArrayList<>();
 		for (ObjectNode facility : facilities) {
-			if (search == null || sortName(facility).contains(search)
-					|| id(facility).toLowerCase(Locale.ROOT).contains(search)) {
+			if (search == null || facility.get("searchText").asText().contains(search)) {
 				matched.add(facility);
 			}
 		}
@@ -190,7 +204,9 @@ public class StockFacilityPager {
 		}
 		page.put("facilityScopeRule", scope.getRule().name());
 		page.put("facilityScopeComplete", scope.isComplete());
-		if (!ids.isEmpty()) {
+		if (ids.isEmpty()) {
+			stockSummaryAggregation.addTypedCheck(queryRoot);
+		} else {
 			stockSummaryAggregation.applyForFacilities(queryRoot, ids, request.resolvedProductLimit());
 			addBoundary(queryRoot, ids);
 		}
@@ -257,14 +273,16 @@ public class StockFacilityPager {
 		ObjectNode composite = groups.with("composite").put("size", GROUPS_PER_CALL);
 		ArrayNode sources = composite.putArray("sources");
 		for (int i = 0; i < namesAndFields.length; i += 2) {
-			sources.addObject().with(namesAndFields[i]).with("terms").put("field", namesAndFields[i + 1]);
+			// Without missing_bucket a record that lacks one of the fields is skipped completely.
+			sources.addObject().with(namesAndFields[i]).with("terms").put("field", namesAndFields[i + 1])
+					.put("missing_bucket", true);
 		}
 		if (subAggregation != null) {
 			groups.set("aggs", subAggregation);
 		}
 		for (int call = 0; call < MAX_CALLS; call++) {
 			JsonNode response = restService.search(indexName, body.toString(), null);
-			if (response == null) {
+			if (response == null || RestService.isPartial(response)) {
 				throw new QueryRefusedException();
 			}
 			JsonNode result = response.path("aggregations").path("groups");
@@ -275,6 +293,12 @@ public class StockFacilityPager {
 			composite.set("after", result.get("after_key"));
 		}
 		return false;
+	}
+
+	/** Empty when the record has no value for this field. */
+	private static String keyOf(JsonNode group, String name) {
+		JsonNode value = group.path("key").path(name);
+		return value.isNull() ? "" : value.asText();
 	}
 
 	private static ObjectNode term(String field, String value) {
