@@ -39,10 +39,15 @@ Day-wise marts
     swapped in (daywise_refresh.run_mart; how it decides is in that module).
     Which marts can be listed, and the silver tables each one reads, is
     daywise_refresh.MARTS: today dm_successful_deliveries_base,
-    dm_stock_transactions and dm_household_registry. A day-wise run re-runs the
+    dm_stock_transactions, dm_household_registry, dm_smc_administered_base,
+    dm_itn_household_deliveries and dm_smc_administered_by_beneficiary. The last
+    one is built from dm_smc_administered_base, not silver: it recounts the days
+    that mart rewrote, so list it together with (and it runs after) that mart.
+    A day-wise run re-runs the
     mart's own materialized-view query for the changed days only, so a full
     refresh gives the same rows.
-    A listed mart whose day-wise objects are missing (07a/05c not run yet) gets
+    A listed mart whose day-wise objects are missing (the UPGRADE blocks in
+    05_silver_tables.sql / 07_mart_tables.sql not run yet) gets
     the normal full refresh, with a warning. It is rebuilt in full anyway on its
     first day-wise run, when more than mart_refresh_daywise_max_days days
     changed, every mart_refresh_full_rebuild_hours (deleted silver rows are only
@@ -71,12 +76,19 @@ Skipping unchanged marts (Variable mart_refresh_skip_unchanged, default true)
 
 Failure handling
     For each view: SYSTEM REFRESH VIEW, then poll system.view_refreshes until
-    that refresh has finished. If a view fails, every view that depends on it
+    that refresh has finished. A refresh that fails (a day-wise one included) is
+    tried again after mart_refresh_retry_wait_seconds, up to mart_refresh_retries
+    times, before the view counts as failed: most failures seen are momentary,
+    e.g. the server's memory limit hit while a background merge happened to run
+    at the same time. ClickHouse does not retry a refresh started by SYSTEM
+    REFRESH VIEW itself. Redoing a refresh is safe: it replaces the mart's rows
+    (or days) again. If a view still fails, every view that depends on it
     (directly or not) is skipped, the independent views still run, and the task
     fails at the end listing the failed and skipped views. If a view is still
     running after the per-view timeout, the run stops there, so the next view
-    never overlaps with it. A failed day-wise mart counts as a failed view and
-    keeps its bookmark, so the next run recounts the same days.
+    never overlaps with it; a timeout is not retried. A failed day-wise mart
+    counts as a failed view and keeps its bookmark, so the next run recounts the
+    same days.
 
 Variables (optional)
     mart_refresh_database               database whose marts are refreshed (its views, silver
@@ -85,6 +97,9 @@ Variables (optional)
                                         fails if the database does not exist
     mart_refresh_view_timeout_minutes   max wait per view; default 60
     mart_refresh_poll_seconds           status poll interval; default 10
+    mart_refresh_retries                times a failed view refresh is tried again; default 1;
+                                        0 = no retry
+    mart_refresh_retry_wait_seconds     wait before each retry; default 30
     mart_refresh_daywise_marts          JSON list of marts to refresh day by day, e.g.
                                         ["dm_successful_deliveries_base"]; default [] (none)
     mart_refresh_daywise_max_days       more changed days than this -> full rebuild; default 20
@@ -106,6 +121,7 @@ import re
 import sys
 import time
 from datetime import timedelta
+from typing import Callable
 
 import pendulum
 from airflow.decorators import task
@@ -137,6 +153,10 @@ VIEW_TIMEOUT_VARIABLE = "mart_refresh_view_timeout_minutes"
 DEFAULT_VIEW_TIMEOUT_MINUTES = 60
 POLL_SECONDS_VARIABLE = "mart_refresh_poll_seconds"
 DEFAULT_POLL_SECONDS = 10
+RETRIES_VARIABLE = "mart_refresh_retries"
+DEFAULT_RETRIES = 1
+RETRY_WAIT_VARIABLE = "mart_refresh_retry_wait_seconds"
+DEFAULT_RETRY_WAIT_SECONDS = 30
 
 DAYWISE_MARTS_VARIABLE = "mart_refresh_daywise_marts"
 DAYWISE_MAX_DAYS_VARIABLE = "mart_refresh_daywise_max_days"
@@ -348,6 +368,33 @@ def _refresh_one(client, view: str, timeout_minutes: int, poll_seconds: int) -> 
             )
 
 
+def _first_line(error: str) -> str:
+    """The first line of a ClickHouse error, without its stack trace."""
+    return (error or "").strip().splitlines()[0][:500] if (error or "").strip() else "no error text"
+
+
+def _with_retries(view: str, attempt: Callable[[], tuple], retries: int, wait_seconds: int,
+                  retried: dict[str, list[str]]) -> tuple:
+    """Run attempt() -> (ok, error, ...) once, and again up to `retries` times
+    while it fails, waiting wait_seconds before each retry. Returns the last
+    result; each failed attempt that was retried is recorded in `retried`.
+    Exceptions (e.g. the per-view timeout) are not retried."""
+    for number in range(retries + 1):
+        result = attempt()
+        ok, error = result[0], result[1]
+        if ok:
+            if number:
+                log.info("%s: succeeded on retry %d", view, number)
+            return result
+        if number == retries:
+            return result
+        retried.setdefault(view, []).append(_first_line(error))
+        log.warning("%s: refresh failed (%s); retry %d of %d in %d s",
+                    view, _first_line(error), number + 1, retries, wait_seconds)
+        time.sleep(wait_seconds)
+    return result
+
+
 def _dependents(view: str, deps: dict[str, set[str]]) -> set[str]:
     """Every view that reads from `view`, directly or through other views."""
     found: set[str] = set()
@@ -467,10 +514,12 @@ def _refresh_daywise(client, view: str, mart, timeout_minutes: int, poll_seconds
 
 def refresh_all(client, *, timeout_minutes: int, poll_seconds: int,
                 daywise: dict | None = None, options: dict | None = None,
-                skip_unchanged: bool = False) -> dict:
+                skip_unchanged: bool = False, retries: int = 0,
+                retry_wait_seconds: int = DEFAULT_RETRY_WAIT_SECONDS) -> dict:
     """One run: every refreshable view of the database, dependencies first. Views
     in `daywise` ({view: DaywiseMart}) refresh their mart day by day; with
-    skip_unchanged, any other view is skipped when nothing it reads changed.
+    skip_unchanged, any other view is skipped when nothing it reads changed. A
+    failed refresh is tried again up to `retries` times, retry_wait_seconds apart.
     options: force_full, max_days, lookback_minutes, full_rebuild_hours."""
     daywise = daywise or {}
     options = options or {}
@@ -489,7 +538,7 @@ def refresh_all(client, *, timeout_minutes: int, poll_seconds: int,
     if not views:
         log.warning("No refreshable materialized views in database '%s'; nothing to do.", database)
         return {"database": database, "refreshed": [], "unchanged": [], "failed": {}, "skipped": [],
-                "daywise": {}, "reasons": {}}
+                "daywise": {}, "reasons": {}, "retried": {}}
     missing = sorted(set(daywise) - set(views))
     if missing:
         log.warning("Day-wise marts whose materialized view is not in '%s', not refreshed: %s",
@@ -518,6 +567,7 @@ def refresh_all(client, *, timeout_minutes: int, poll_seconds: int,
     changed: set[str] = set()   # views whose table was rebuilt (in full or some days) in this run
     reasons: dict[str, str] = {}
     daywise_results: dict[str, dict] = {}
+    retried: dict[str, list[str]] = {}   # view -> first line of each error that was retried
     check_cache: dict = {}
     for position, view in enumerate(order, 1):
         if view in skipped:
@@ -527,8 +577,11 @@ def refresh_all(client, *, timeout_minutes: int, poll_seconds: int,
         summary = None
         if view in daywise:
             log.info("[%d/%d] %s: day-wise refresh of %s", position, len(order), view, daywise[view].table)
-            ok, error, summary = _refresh_daywise(client, view, daywise[view], timeout_minutes, poll_seconds,
-                                                  options)
+            ok, error, summary = _with_retries(
+                view,
+                lambda: _refresh_daywise(client, view, daywise[view], timeout_minutes, poll_seconds, options),
+                retries, retry_wait_seconds, retried,
+            )
             if summary is not None:
                 daywise_results[daywise[view].table] = summary
                 log.info("[%d/%d] %s: %s", position, len(order), daywise[view].table, summary)
@@ -547,7 +600,10 @@ def refresh_all(client, *, timeout_minutes: int, poll_seconds: int,
             reasons[view] = reason or (f"{STATE_TABLE} not usable (run 07 / 07a)" if skip_unchanged
                                        else "refresh every view (mart_refresh_skip_unchanged off)")
             log.info("[%d/%d] %s: refreshing (%s)", position, len(order), view, reasons[view])
-            ok, error = _refresh_one(client, view, timeout_minutes, poll_seconds)
+            ok, error = _with_retries(
+                view, lambda: _refresh_one(client, view, timeout_minutes, poll_seconds),
+                retries, retry_wait_seconds, retried,
+            )
             if ok:
                 changed.add(view)
         if ok:
@@ -560,15 +616,16 @@ def refresh_all(client, *, timeout_minutes: int, poll_seconds: int,
             failed[view] = error
             skipped |= _dependents(view, deps)
 
-    log.info("refreshed %d (day-wise %d), unchanged and skipped %d, failed %d, skipped after a failure %d",
-             len(refreshed), len(daywise_results), len(unchanged), len(failed), len(skipped))
+    log.info("refreshed %d (day-wise %d), unchanged and skipped %d, failed %d, skipped after a failure %d, "
+             "retried %d", len(refreshed), len(daywise_results), len(unchanged), len(failed), len(skipped),
+             len(retried))
     if failed:
         raise AirflowFailException(
             f"Failed: {sorted(failed)}. Skipped (depend on a failed view): {sorted(skipped)}. "
             f"Errors: {failed}"
         )
     return {"database": database, "refreshed": refreshed, "unchanged": unchanged, "failed": failed,
-            "skipped": sorted(skipped), "daywise": daywise_results, "reasons": reasons}
+            "skipped": sorted(skipped), "daywise": daywise_results, "reasons": reasons, "retried": retried}
 
 
 with DAG(
@@ -605,6 +662,8 @@ with DAG(
                 "full_rebuild_hours": _int_variable(FULL_REBUILD_HOURS_VARIABLE, DEFAULT_FULL_REBUILD_HOURS, 0),
             },
             skip_unchanged=_bool_variable(SKIP_UNCHANGED_VARIABLE, True),
+            retries=_int_variable(RETRIES_VARIABLE, DEFAULT_RETRIES, 0),
+            retry_wait_seconds=_positive_int_variable(RETRY_WAIT_VARIABLE, DEFAULT_RETRY_WAIT_SECONDS),
         )
 
     refresh_marts()
