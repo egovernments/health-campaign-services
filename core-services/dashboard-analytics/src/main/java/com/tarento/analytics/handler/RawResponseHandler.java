@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -23,6 +24,7 @@ import com.tarento.analytics.enums.ChartType;
 import com.tarento.analytics.utils.CompletenessCalculator;
 import com.tarento.analytics.utils.StockSummaryAggregation;
 import com.tarento.analytics.utils.RawResponseTransformer;
+import com.tarento.analytics.utils.TransactionCountsAggregation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -43,6 +45,10 @@ public class RawResponseHandler implements IResponseHandler {
 	@Autowired
 	private StockSummaryAggregation stockSummaryAggregation;
 
+	// Defaulted so the class can be unit-tested without a Spring context; Spring injects over it.
+	@Autowired
+	private TransactionCountsAggregation transactionCountsAggregation = new TransactionCountsAggregation();
+
 	@Override
 	public AggregateDto translate(AggregateRequestDto request, ObjectNode aggregations) throws IOException {
 		JsonNode aggregationNode = aggregations.get(AGGREGATIONS);
@@ -59,7 +65,9 @@ public class RawResponseHandler implements IResponseHandler {
 				request.getVisualizationCode(), documentsRequested(request));
 
 		// Read before transformation for the same reason: transformation keeps only the documents.
-		Map<String, Object> stockSummary = buildStockSummary(aggregationNode, request);
+		Map<String, Object> stockSummary = perDataset(aggregationNode,
+				response -> stockSummaryAggregation.assembleFor(response, request.getStockSummary()));
+		Map<String, Object> transactionCounts = perDataset(aggregationNode, transactionCountsAggregation::assemble);
 
 		Map<String, Object> rawResponses = new LinkedHashMap<>();
 		if (aggregationNode != null && aggregationNode.isObject()) {
@@ -123,6 +131,10 @@ public class RawResponseHandler implements IResponseHandler {
 			customData.put("stockSummary", stockSummary);
 		}
 
+		if (!transactionCounts.isEmpty()) {
+			customData.put("transactionCounts", transactionCounts);
+		}
+
 		List<Map<String, Object>> cardsList = buildCardsList(chartNode, transformed);
 		if (!cardsList.isEmpty()) {
 			customData.put("cardsList", cardsList);
@@ -141,24 +153,24 @@ public class RawResponseHandler implements IResponseHandler {
 	}
 
 	/**
-	 * Collects the per-facility totals for any dataset whose query asked for them. Datasets that did
+	 * Collects one computed block for any dataset whose query asked for it. Datasets that did
 	 * not ask contribute nothing, so the response is unchanged for every existing caller.
 	 */
-	private Map<String, Object> buildStockSummary(JsonNode datasetsNode, AggregateRequestDto request) {
-		Map<String, Object> summaries = new LinkedHashMap<>();
+	private Map<String, Object> perDataset(JsonNode datasetsNode,
+			Function<JsonNode, Map<String, Object>> reader) {
+		Map<String, Object> blocks = new LinkedHashMap<>();
 		if (datasetsNode == null || !datasetsNode.isObject()) {
-			return summaries;
+			return blocks;
 		}
 		Iterator<Map.Entry<String, JsonNode>> datasets = datasetsNode.fields();
 		while (datasets.hasNext()) {
 			Map.Entry<String, JsonNode> dataset = datasets.next();
-			Map<String, Object> assembled = stockSummaryAggregation.assemble(dataset.getValue(),
-					request.getStockSummary() == null ? null : request.getStockSummary().getFacilityScope());
+			Map<String, Object> assembled = reader.apply(dataset.getValue());
 			if (assembled != null) {
-				summaries.put(dataset.getKey(), assembled);
+				blocks.put(dataset.getKey(), assembled);
 			}
 		}
-		return summaries;
+		return blocks;
 	}
 
 	private List<Map<String, Object>> buildCardsList(JsonNode chartNode, Map<String, Object> transformed) {

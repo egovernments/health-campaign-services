@@ -1,5 +1,8 @@
 package com.tarento.analytics.dto;
 
+import java.util.List;
+import java.util.Locale;
+
 import org.egov.tracer.model.CustomException;
 
 /**
@@ -34,6 +37,85 @@ public class StockSummaryRequest {
 	 * honest default when the caller has not said whose summary this is.
 	 */
 	private FacilityScope facilityScope;
+
+	private static final int MAX_FACILITY_IDS = 200;
+	private static final int MAX_SEARCH_LENGTH = 100;
+
+	/** Totals for exactly these facilities. Cannot be combined with a scope or a page. */
+	private List<String> facilityIds;
+
+	/** Return the facilities of {@link #facilityScope} page by page, sorted by name. */
+	private StockSummaryPage page;
+
+	/** Contains-search on facility name and id; used with {@link #page}. */
+	private String facilitySearchText;
+
+	public List<String> getFacilityIds() {
+		return facilityIds;
+	}
+
+	public void setFacilityIds(List<String> facilityIds) {
+		this.facilityIds = facilityIds;
+	}
+
+	public StockSummaryPage getPage() {
+		return page;
+	}
+
+	public void setPage(StockSummaryPage page) {
+		this.page = page;
+	}
+
+	public String getFacilitySearchText() {
+		return facilitySearchText;
+	}
+
+	public void setFacilitySearchText(String facilitySearchText) {
+		this.facilitySearchText = facilitySearchText;
+	}
+
+	public boolean pagingRequested() {
+		return page != null || resolvedFacilitySearchText() != null;
+	}
+
+	/** Lower-cased search text, or null when there is nothing to search for. */
+	public String resolvedFacilitySearchText() {
+		if (facilitySearchText == null || facilitySearchText.trim().isEmpty()) {
+			return null;
+		}
+		String text = facilitySearchText.trim();
+		if (text.length() > MAX_SEARCH_LENGTH) {
+			throw new CustomException("INVALID_SEARCH_TEXT",
+					"stockSummary.facilitySearchText can have at most " + MAX_SEARCH_LENGTH + " characters");
+		}
+		return text.toLowerCase(Locale.ROOT);
+	}
+
+	/** Refuses unclear requests up front, because a rejected query comes back as an empty success. */
+	public void validate() {
+		resolvedFacilitySearchText();
+		if (facilityIds != null) {
+			if (facilityIds.isEmpty() || facilityIds.size() > MAX_FACILITY_IDS
+					|| facilityIds.stream().anyMatch(id -> id == null || id.trim().isEmpty())) {
+				throw new CustomException("INVALID_STOCK_SUMMARY",
+						"stockSummary.facilityIds must have 1 to " + MAX_FACILITY_IDS + " non-blank ids");
+			}
+			if (facilityScope != null || pagingRequested()) {
+				throw new CustomException("INVALID_STOCK_SUMMARY",
+						"stockSummary.facilityIds cannot be combined with facilityScope, page or facilitySearchText");
+			}
+		}
+		if (pagingRequested()) {
+			if (facilityScope == null) {
+				throw new CustomException("INVALID_STOCK_SUMMARY",
+						"stockSummary.page and facilitySearchText need facilityScope");
+			}
+			if (page != null) {
+				page.resolvedSize();
+				page.resolvedAfter();
+			}
+		}
+	}
 
 	public Integer getFacilityLimit() {
 		return facilityLimit;

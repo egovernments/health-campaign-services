@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.tarento.analytics.constant.Constants;
 import com.tarento.analytics.dto.AggregateRequestDto;
+import com.tarento.analytics.dto.FacilityFilter;
 import com.tarento.analytics.dto.PaginationDto;
 import com.tarento.analytics.dto.RangeFilter;
 import com.tarento.analytics.dto.SortCriteria;
@@ -39,6 +40,13 @@ public class RawQueryEnhancer {
 	// Defaulted so the class can be unit-tested without a Spring context; Spring injects over it.
 	@Autowired
 	private StockSummaryAggregation stockSummaryAggregation = new StockSummaryAggregation();
+
+	@Autowired
+	private TransactionCountsAggregation transactionCountsAggregation = new TransactionCountsAggregation();
+
+	private static final int MAX_SEARCH_LENGTH = 100;
+	private static final String[] SEARCH_FIELDS = { "Data.id.keyword", "Data.facilityName.keyword",
+			"Data.transactingFacilityName.keyword", "Data.productName.keyword" };
 
 	private static final String QUERY = "query";
 	private static final String BOOL = "bool";
@@ -83,10 +91,88 @@ public class RawQueryEnhancer {
 		}
 		Set<String> allowedFields = projectedFields(queryConfig);
 		applyExplicitFilters(queryRoot, request.getTermFilters(), request.getRangeFilters(), allowedFields);
+		boolean narrowed = applyFacilityFilter(queryRoot, request.getFacilityFilter(), allowedFields)
+				| applySearchText(queryRoot, request.getSearchText(), allowedFields);
+		if (narrowed && request.getStockSummary() != null) {
+			// Totals over a narrowed set of records would look right and be wrong.
+			throw new CustomException("INVALID_STOCK_SUMMARY",
+					"stockSummary cannot be combined with facilityFilter or searchText");
+		}
 		applyPagination(queryRoot, request.getPagination(), allowedFields);
 		// Totals are computed over everything the filters match, independently of how many documents
 		// this page happens to return.
 		stockSummaryAggregation.applyAggregation(queryRoot, request.getStockSummary());
+		if (Boolean.TRUE.equals(request.getTransactionCounts())) {
+			requireAllowed(StockSummaryAggregation.FIELD_ENTRY_TYPE, allowedFields, "count");
+			requireAllowed(StockSummaryAggregation.FIELD_STATUS, allowedFields, "count");
+			transactionCountsAggregation.applyAggregation(queryRoot, true);
+		}
+	}
+
+	/** @return true when a filter was added */
+	private boolean applyFacilityFilter(ObjectNode queryRoot, FacilityFilter filter, Set<String> allowedFields) {
+		if (filter == null) {
+			return false;
+		}
+		filter.validate();
+		for (String field : new String[] { StockSummaryAggregation.FIELD_FACILITY,
+				StockSummaryAggregation.FIELD_TRANSACTING_FACILITY, StockSummaryAggregation.FIELD_ENTRY_TYPE,
+				StockSummaryAggregation.FIELD_EVENT_TYPE }) {
+			requireAllowed(field, allowedFields, "filter");
+		}
+		ObjectNode facility = buildTermCondition(StockSummaryAggregation.FIELD_FACILITY, filter.getFacilityIds());
+		ObjectNode other = buildTermCondition(StockSummaryAggregation.FIELD_TRANSACTING_FACILITY, filter.getFacilityIds());
+
+		ObjectNode condition = MAPPER.createObjectNode();
+		condition.with(BOOL).put("minimum_should_match", 1);
+		ArrayNode should = (ArrayNode) condition.with(BOOL).withArray("should");
+		if (filter.resolvedRole() == FacilityFilter.Role.ANY) {
+			should.add(facility).add(other);
+		} else {
+			boolean sender = filter.resolvedRole() == FacilityFilter.Role.SENDER;
+			// The facility field holds the sender, except in records saved by the receiver.
+			ObjectNode usual = MAPPER.createObjectNode();
+			usual.with(BOOL).withArray(FILTER).add(sender ? facility : other);
+			usual.with(BOOL).withArray("must_not").add(savedByReceiver());
+			ObjectNode reversed = MAPPER.createObjectNode();
+			reversed.with(BOOL).withArray(FILTER).add(sender ? other : facility).add(savedByReceiver());
+			should.add(usual).add(reversed);
+		}
+		queryRoot.with(QUERY).with(BOOL).withArray(FILTER).add(condition);
+		return true;
+	}
+
+	/** Records with event type RECEIVED, except returns: a return always keeps the sender in the facility field. */
+	private ObjectNode savedByReceiver() {
+		ObjectNode condition = MAPPER.createObjectNode();
+		condition.with(BOOL).withArray(FILTER)
+				.add(buildTermCondition(StockSummaryAggregation.FIELD_EVENT_TYPE, "RECEIVED"));
+		condition.with(BOOL).withArray("must_not")
+				.add(buildTermCondition(StockSummaryAggregation.FIELD_ENTRY_TYPE, "RETURNED"));
+		return condition;
+	}
+
+	/** @return true when a filter was added */
+	private boolean applySearchText(ObjectNode queryRoot, String searchText, Set<String> allowedFields) {
+		if (StringUtils.isBlank(searchText)) {
+			return false;
+		}
+		String text = searchText.trim();
+		if (text.length() > MAX_SEARCH_LENGTH) {
+			throw new CustomException("INVALID_SEARCH_TEXT",
+					"searchText can have at most " + MAX_SEARCH_LENGTH + " characters");
+		}
+		// * and ? typed by the user are plain characters, not wildcards.
+		String pattern = "*" + text.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?") + "*";
+		ObjectNode condition = MAPPER.createObjectNode();
+		condition.with(BOOL).put("minimum_should_match", 1);
+		ArrayNode should = (ArrayNode) condition.with(BOOL).withArray("should");
+		for (String field : SEARCH_FIELDS) {
+			requireAllowed(field, allowedFields, "search");
+			should.addObject().with("wildcard").with(field).put("value", pattern).put("case_insensitive", true);
+		}
+		queryRoot.with(QUERY).with(BOOL).withArray(FILTER).add(condition);
+		return true;
 	}
 
 	/**
@@ -97,7 +183,7 @@ public class RawQueryEnhancer {
 	 * <p>This is the same distinction {@code CompletenessCalculator} draws when deciding which
 	 * datasets can meaningfully be called truncated.
 	 */
-	boolean returnsDocuments(JsonNode queryConfig) {
+	static boolean returnsDocuments(JsonNode queryConfig) {
 		if (queryConfig == null || !queryConfig.hasNonNull(Constants.JsonPaths.TRANSFORM_DATA)) {
 			return false;
 		}

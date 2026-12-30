@@ -58,6 +58,18 @@ public class AggregateRequestDto {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	private StockSummaryRequest stockSummary;
 
+	/** Keep only records in which these facilities are the sender or the receiver. */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	private FacilityFilter facilityFilter;
+
+	/** Contains-search on record id, both facility names and product name. */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	private String searchText;
+
+	/** Ask for the number of completed, pending, rejected and returned transactions. */
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	private Boolean transactionCounts;
+
 	@JsonIgnore
 	private int hashKey;
 	
@@ -174,6 +186,24 @@ public class AggregateRequestDto {
 	}
 	public void setStockSummary(StockSummaryRequest stockSummary) {
 		this.stockSummary = stockSummary;
+	}
+	public FacilityFilter getFacilityFilter() {
+		return facilityFilter;
+	}
+	public void setFacilityFilter(FacilityFilter facilityFilter) {
+		this.facilityFilter = facilityFilter;
+	}
+	public String getSearchText() {
+		return searchText;
+	}
+	public void setSearchText(String searchText) {
+		this.searchText = searchText;
+	}
+	public Boolean getTransactionCounts() {
+		return transactionCounts;
+	}
+	public void setTransactionCounts(Boolean transactionCounts) {
+		this.transactionCounts = transactionCounts;
 	}
 	public int getHashKey() { return hashKey; }
 	public void setHashKey(int hashKey) {

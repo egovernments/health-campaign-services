@@ -136,11 +136,15 @@ public class FacilityScopeResolver {
 		// Bitwise on purpose: both sides must be read even when the first already reported truncation.
 		boolean truncated = readEdges(aggregations.get(AGG_EDGES_DISPATCHED), shippedTo, receivers)
 				| readEdges(aggregations.get(AGG_EDGES_RECEIVED), shippedTo, receivers);
+		return walk(shippedTo, receivers, scope, !truncated);
+	}
 
+	/** Follows the links outward from the caller's own facilities. */
+	Scope walk(Map<String, Set<String>> shippedTo, Set<String> receivers, FacilityScope scope, boolean complete) {
 		if (!scope.hasRoots()) {
 			// The dashboard makes the same substitution when it does not yet know the manager's own
 			// facilities. Reproduced so the rows match, but reported rather than applied silently.
-			return new Scope(new LinkedHashSet<>(receivers), Rule.ALL_RECEIVERS_FALLBACK, !truncated);
+			return new Scope(new LinkedHashSet<>(receivers), Rule.ALL_RECEIVERS_FALLBACK, complete);
 		}
 
 		Set<String> visited = new HashSet<>(scope.getRootFacilityIds());
@@ -161,9 +165,9 @@ public class FacilityScopeResolver {
 		if (scope.rootsIncluded()) {
 			Set<String> withRoots = new LinkedHashSet<>(scope.getRootFacilityIds());
 			withRoots.addAll(reached);
-			return new Scope(withRoots, Rule.SHIPMENT_DERIVED, !truncated);
+			return new Scope(withRoots, Rule.SHIPMENT_DERIVED, complete);
 		}
-		return new Scope(reached, Rule.SHIPMENT_DERIVED, !truncated);
+		return new Scope(reached, Rule.SHIPMENT_DERIVED, complete);
 	}
 
 	/**

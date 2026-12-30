@@ -3,6 +3,8 @@ package com.tarento.analytics.utils;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +20,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.tarento.analytics.dto.StockSummaryPage;
 import com.tarento.analytics.dto.StockSummaryRequest;
 
 /**
@@ -72,6 +75,8 @@ public class StockSummaryAggregation {
 
 	static final String AGG_BY_FACILITY = "stockSummaryByFacility";
 	static final String AGG_BY_TRANSACTING_FACILITY = "stockSummaryByTransactingFacility";
+	/** Records that carry both entry type and status, the two fields every rule filters on. */
+	static final String AGG_TYPED = "stockSummaryTyped";
 	private static final String AGG_BY_PRODUCT = "byProduct";
 	private static final String AGG_QUANTITY = "qty";
 	private static final String BUCKETS = "buckets";
@@ -160,16 +165,46 @@ public class StockSummaryAggregation {
 		if (queryRoot == null || request == null) {
 			return;
 		}
-		int facilityLimit = request.resolvedFacilityLimit();
+		request.validate();
 		int productLimit = request.resolvedProductLimit();
+		if (request.pagingRequested()) {
+			// The pager adds the totals once it knows which facilities are on the page.
+			int pageSize = request.getPage() == null ? StockSummaryPage.DEFAULT_SIZE : request.getPage().resolvedSize();
+			requireWithinBucketBudget(pageSize, productLimit);
+			return;
+		}
+		if (request.getFacilityIds() != null) {
+			applyForFacilities(queryRoot, request.getFacilityIds(), productLimit);
+			return;
+		}
+		int facilityLimit = request.resolvedFacilityLimit();
 		requireWithinBucketBudget(facilityLimit, productLimit);
 
-		ObjectNode aggs = queryRoot.with("aggs");
-		aggs.set(AGG_BY_FACILITY, groupingFor(FIELD_FACILITY, facilityLimit, productLimit));
-		aggs.set(AGG_BY_TRANSACTING_FACILITY, groupingFor(FIELD_TRANSACTING_FACILITY, facilityLimit, productLimit));
+		addGroupings(queryRoot, facilityLimit, productLimit, null);
 		// Facility links, read over facility pairs rather than documents, so the walk is bounded by
 		// how many facilities exist and not by campaign volume.
 		facilityScopeResolver.applyEdgeAggregation(queryRoot, request.getFacilityScope(), facilityLimit);
+	}
+
+	/** Totals for exactly these facilities, so none can be dropped by a limit. */
+	void applyForFacilities(ObjectNode queryRoot, List<String> facilityIds, int productLimit) {
+		requireWithinBucketBudget(facilityIds.size(), productLimit);
+		addGroupings(queryRoot, facilityIds.size(), productLimit, facilityIds);
+	}
+
+	private void addGroupings(ObjectNode queryRoot, int facilityLimit, int productLimit, List<String> facilityIds) {
+		ObjectNode aggs = queryRoot.with("aggs");
+		for (String[] grouping : new String[][] { { AGG_BY_FACILITY, FIELD_FACILITY },
+				{ AGG_BY_TRANSACTING_FACILITY, FIELD_TRANSACTING_FACILITY } }) {
+			ObjectNode node = groupingFor(grouping[1], facilityLimit, productLimit);
+			if (facilityIds != null) {
+				node.with("terms").set("include", MAPPER.valueToTree(facilityIds));
+			}
+			aggs.set(grouping[0], node);
+		}
+		ArrayNode typed = (ArrayNode) aggs.with(AGG_TYPED).with("filter").with("bool").withArray("filter");
+		typed.addObject().with("exists").put("field", FIELD_ENTRY_TYPE);
+		typed.addObject().with("exists").put("field", FIELD_STATUS);
 	}
 
 	/**
@@ -236,6 +271,66 @@ public class StockSummaryAggregation {
 	}
 
 	// ------------------------------------------------------------------ response
+
+	/**
+	 * Same as {@link #assemble}, plus the facility page when one was asked for. Rows follow the order
+	 * of the page, or of the ids the caller sent.
+	 */
+	public Map<String, Object> assembleFor(JsonNode esResponse, StockSummaryRequest request) {
+		if (request == null) {
+			return assemble(esResponse, null);
+		}
+		JsonNode page = esResponse == null ? null : esResponse.get(StockFacilityPager.PAGE_NODE);
+		Map<String, Object> summary = assemble(esResponse, request.getFacilityScope());
+		if (page == null) {
+			if (summary != null && request.getFacilityIds() != null) {
+				sortRows(summary, request.getFacilityIds());
+			}
+			return summary;
+		}
+
+		Map<String, JsonNode> boundaries = StockFacilityPager.readBoundaries(esResponse);
+		List<Map<String, Object>> facilities = new ArrayList<>();
+		List<String> order = new ArrayList<>();
+		for (JsonNode node : page.get("facilities")) {
+			String id = node.get("facilityId").asText();
+			Map<String, Object> facility = new LinkedHashMap<>();
+			facility.put("facilityId", id);
+			facility.put("facilityName", node.get("facilityName").asText());
+			facility.put("nameOfUser", node.get("nameOfUser").textValue());
+			facility.put("boundaryHierarchyCode", boundaries.get(id));
+			facilities.add(facility);
+			order.add(id);
+		}
+
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("facilities", facilities);
+		result.put("totalFacilities", page.get("totalFacilities").asInt());
+		if (page.has("nextPage")) {
+			result.put("nextPage", page.get("nextPage").asText());
+		}
+		if (summary == null) {
+			// No facility on this page, so no totals were asked for.
+			result.put("rows", new ArrayList<>());
+			result.put("facilitiesDropped", false);
+			result.put("productsDropped", false);
+		} else {
+			sortRows(summary, order);
+			result.putAll(summary);
+		}
+		result.put("facilityScopeRule", page.get("facilityScopeRule").asText());
+		result.put("facilityScopeComplete", page.get("facilityScopeComplete").asBoolean());
+		return result;
+	}
+
+	@SuppressWarnings("unchecked")
+	private void sortRows(Map<String, Object> summary, List<String> facilityOrder) {
+		Map<String, Integer> position = new HashMap<>();
+		facilityOrder.forEach(id -> position.putIfAbsent(id, position.size()));
+		((List<Map<String, Object>>) summary.get("rows")).sort(Comparator
+				.comparing((Map<String, Object> row) -> position.getOrDefault((String) row.get("facilityId"), Integer.MAX_VALUE))
+				.thenComparing(row -> (String) row.get("productVariantId")));
+	}
 
 	/**
 	 * Reads the aggregation back and merges the two groupings into one row per facility and product.
@@ -306,7 +401,10 @@ public class StockSummaryAggregation {
 		// status fields the rules filter on are almost certainly absent from this index — they are
 		// written by a transformer-side enrichment that not every environment carries. Without this
 		// check that environment sees an empty summary indistinguishable from a quiet campaign.
-		boolean noMeasuresMatched = signals.facilityDocs > 0L && signals.ruleMatchedDocs == 0L;
+		// A facility whose only shipment is still on the way also matches no rule, so records that do
+		// carry both fields rule this out.
+		boolean noMeasuresMatched = signals.facilityDocs > 0L && signals.ruleMatchedDocs == 0L
+				&& aggregations.path(AGG_TYPED).path(DOC_COUNT).asLong(0L) == 0L;
 
 		Map<String, Object> result = new LinkedHashMap<>();
 		result.put("rows", rows);

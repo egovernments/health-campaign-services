@@ -40,6 +40,7 @@ import com.tarento.analytics.model.InsightsConfiguration;
 import com.tarento.analytics.service.QueryService;
 import com.tarento.analytics.service.impl.RestService;
 import com.tarento.analytics.utils.ResponseRecorder;
+import com.tarento.analytics.utils.StockFacilityPager;
 
 
 @Component
@@ -69,6 +70,9 @@ public class TarentoServiceImpl implements ClientService {
 
 	@Autowired
 	private MdmsApiMappings mdmsApiMappings;
+
+	@Autowired
+	private StockFacilityPager stockFacilityPager;
 
 
 	@Override
@@ -199,8 +203,14 @@ public class TarentoServiceImpl implements ClientService {
 						? queryService.getChartConfigurationQueryRaw(request, query, indexName, interval)
 						: queryService.getChartConfigurationQuery(request, query, indexName, interval);
 				try {
+					boolean paged = stockFacilityPager.appliesTo(request, query);
+					JsonNode facilityPage = paged
+							? stockFacilityPager.prepare(indexName, objectNode, request.getStockSummary()) : null;
 					String queryStr = QUERY_MAPPER.writeValueAsString(objectNode);
-					JsonNode aggrNode = restService.search(indexName, queryStr, aggregationFilterPath);
+					// A refused facility lookup is reported like any other refused query: no response.
+					JsonNode aggrNode = paged && facilityPage == null ? null
+							: restService.search(indexName, queryStr, aggregationFilterPath);
+					stockFacilityPager.attach(aggrNode, facilityPage);
 					String responseKey = datasetKey;
 					if(nodes.has(responseKey)) {
 						responseKey = responseKey + "_" + randIndexCount;
