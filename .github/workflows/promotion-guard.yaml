@@ -1,0 +1,58 @@
+# Promotion guard: govern which branch may open a PR into the release (default) branch.
+# GitHub rulesets cannot restrict a PR's head branch, so this required check does it.
+# No-op until the repo sets var PROMOTION_SOURCE_BRANCH (e.g. develop), so it is safe
+# to scaffold into every consumer. When set, only that branch (or dependabot) may PR
+# into the default branch, enforcing the flow: feature -> <source> -> default.
+# Optional direct-to-master lanes: set var PROMOTION_EXEMPT_PREFIXES to a comma- or
+# space-separated list of branch prefixes (e.g. "hotfix/,security/") whose branches
+# may PR straight into the default branch (merge to master, then back-merge
+# master -> <source>). The legacy single-value var PROMOTION_HOTFIX_PREFIX is still
+# honoured and merged into that list. Unset by default, so the guard stays strict.
+name: Promotion guard
+run-name: "Promotion guard · ${{ github.head_ref }} -> ${{ github.base_ref }}"
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: Enforce promotion source
+        env:
+          SRC: ${{ vars.PROMOTION_SOURCE_BRANCH }}
+          EXEMPT: ${{ vars.PROMOTION_EXEMPT_PREFIXES }}
+          HOTFIX: ${{ vars.PROMOTION_HOTFIX_PREFIX }}
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+          ACTOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SRC}" ]; then
+            echo "PROMOTION_SOURCE_BRANCH not set: promotion guard disabled. Passing."; exit 0
+          fi
+          if [ "${BASE}" != "${DEFAULT}" ]; then
+            echo "PR targets '${BASE}', not the release branch '${DEFAULT}'. Guard not applicable. Passing."; exit 0
+          fi
+          if [ "${ACTOR}" = "dependabot[bot]" ]; then
+            echo "PR by dependabot[bot]: exempt (security PRs always target the default branch). Passing."; exit 0
+          fi
+          if [ "${HEAD}" = "${SRC}" ]; then
+            echo "PR head '${HEAD}' is the allowed source '${SRC}'. Passing."; exit 0
+          fi
+          PREFIXES="${EXEMPT:-} ${HOTFIX:-}"
+          PREFIXES="${PREFIXES//,/ }"
+          for p in ${PREFIXES}; do
+            if [ "${HEAD}" != "${HEAD#"${p}"}" ]; then
+              echo "PR head '${HEAD}' matches exempt prefix '${p}': exempt. Passing (remember to back-merge '${DEFAULT}' -> '${SRC}')."; exit 0
+            fi
+          done
+          HINT=""
+          if [ -n "${PREFIXES// /}" ]; then HINT=" For an urgent fix, branch one of [${PREFIXES}]<name> off '${DEFAULT}', PR here, then back-merge '${DEFAULT}' -> '${SRC}'."; fi
+          echo "::error title=Promotion guard::Only '${SRC}' may open a PR into '${DEFAULT}'. This PR is from '${HEAD}'. Open it against '${SRC}' first, then promote '${SRC}' -> '${DEFAULT}'.${HINT}"
+          exit 1
