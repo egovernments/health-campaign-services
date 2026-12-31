@@ -31,7 +31,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class RawResponseHandler implements IResponseHandler {
 
-	private static final int API_VERSION = 2;
+	// Raise this when an existing response field changes its meaning. 3: balance includes accepted returns.
+	private static final int API_VERSION = 3;
 
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 	private static final ObjectMapper RAW_RESPONSE_MAPPER = new ObjectMapper()

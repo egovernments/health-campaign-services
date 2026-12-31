@@ -168,6 +168,18 @@ class RawResponseHandlerTest {
 	}
 
 	@Test
+	@DisplayName("only a request with the new options gets the version the console checks")
+	void versionIsSentOnlyForNewRequests() throws Exception {
+		String response = "{\"hits\":{\"total\":{\"value\":2,\"relation\":\"eq\"}," + twoStockDocuments() + "}}";
+		AggregateRequestDto paged = request();
+		paged.setPagination(new PaginationDto());
+
+		assertEquals(3, handler.translate(paged, aggregationsWrapper(response)).getCustomData().get("apiVersion"));
+		assertFalse(handler.translate(request(), aggregationsWrapper(response)).getCustomData()
+				.containsKey("apiVersion"));
+	}
+
+	@Test
 	@DisplayName("completeness is omitted rather than guessed when the response carries no hits")
 	void completenessOmittedWhenHitsAbsent() throws Exception {
 		AggregateDto dto = handler.translate(request(), aggregationsWrapper("{\"aggregations\":{}}"));
