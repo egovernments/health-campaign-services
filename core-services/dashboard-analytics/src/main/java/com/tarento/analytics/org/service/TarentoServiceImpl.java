@@ -39,6 +39,7 @@ import com.tarento.analytics.handler.ResponseHandlerFactory;
 import com.tarento.analytics.model.InsightsConfiguration;
 import com.tarento.analytics.service.QueryService;
 import com.tarento.analytics.service.impl.RestService;
+import com.tarento.analytics.utils.RemovedStaffFilter;
 import com.tarento.analytics.utils.ResponseRecorder;
 import com.tarento.analytics.utils.StockFacilityPager;
 
@@ -73,6 +74,9 @@ public class TarentoServiceImpl implements ClientService {
 
 	@Autowired
 	private StockFacilityPager stockFacilityPager;
+
+	@Autowired
+	private RemovedStaffFilter removedStaffFilter;
 
 
 	@Override
@@ -204,6 +208,7 @@ public class TarentoServiceImpl implements ClientService {
 						? queryService.getChartConfigurationQueryRaw(request, query, indexName, interval)
 						: queryService.getChartConfigurationQuery(request, query, indexName, interval);
 				try {
+					removedStaffFilter.apply(request, queries, query, interval, objectNode);
 					boolean paged = stockFacilityPager.appliesTo(request, query);
 					JsonNode facilityPage = paged
 							? stockFacilityPager.prepare(indexName, objectNode, request.getStockSummary()) : null;

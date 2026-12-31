@@ -3,6 +3,7 @@ package com.tarento.analytics.org.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -34,6 +35,7 @@ import com.tarento.analytics.handler.InsightsHandlerFactory;
 import com.tarento.analytics.handler.ResponseHandlerFactory;
 import com.tarento.analytics.service.QueryService;
 import com.tarento.analytics.service.impl.RestService;
+import com.tarento.analytics.utils.RemovedStaffFilter;
 import com.tarento.analytics.utils.StockFacilityPager;
 
 /** Requests with the record options (paging, filters, totals) are never cached and never accept a partial answer. */
@@ -72,6 +74,8 @@ class TarentoServiceImplTest {
 	private MdmsApiMappings mdmsApiMappings;
 	@MockBean
 	private StockFacilityPager stockFacilityPager;
+	@MockBean
+	private RemovedStaffFilter removedStaffFilter;
 
 	@Autowired
 	private ClientService service;
@@ -137,5 +141,18 @@ class TarentoServiceImplTest {
 	@DisplayName("an older request gets what it got before")
 	void olderRequestsKeepPartialAnswers() throws Exception {
 		assertEquals(true, dataset("{}", "{\"_shards\":{\"total\":3,\"failed\":1},\"hits\":{}}", 1).has("hits"));
+	}
+
+	@Test
+	@DisplayName("removed staff are left out before the query is sent")
+	void removedStaffAreLeftOutBeforeTheSearch() throws Exception {
+		doAnswer(call -> call.getArgument(4, ObjectNode.class).put("withoutRemovedStaff", true))
+				.when(removedStaffFilter).apply(any(), any(), any(), any(), any());
+
+		dataset("{}", "{\"hits\":{}}", 1);
+
+		ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
+		verify(restService).search(any(), sent.capture(), any());
+		assertEquals("{\"withoutRemovedStaff\":true}", sent.getValue());
 	}
 }

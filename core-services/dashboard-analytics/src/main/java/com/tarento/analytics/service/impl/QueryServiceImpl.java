@@ -526,6 +526,15 @@ public class QueryServiceImpl implements QueryService {
                 }
             }
 
+            // ----------- HANDLE MUST_NOT (for example: leave out removed staff) -----------
+            JsonNode queryMustNot = queryBool.get("must_not");
+            if (queryMustNot != null && queryMustNot.isArray() && queryMustNot.size() > 0) {
+                ArrayNode aggrMustNot = (ArrayNode) aggrBool.withArray("must_not");
+                for (JsonNode mustNotClause : queryMustNot) {
+                    aggrMustNot.add(mustNotClause);
+                }
+            }
+
             // Request-driven filtering, sorting and continuation paging. No-op unless the caller
             // asked for them, so an unchanged request still emits the configured query verbatim.
             rawQueryEnhancer.enhance(aggrNode, request, query);

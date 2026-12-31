@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.elasticsearch.action.search.SearchRequest;
+import org.elasticsearch.index.query.QueryBuilders;
 import org.elasticsearch.search.builder.SearchSourceBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -49,12 +50,14 @@ class QueryServiceImplRawTest {
 			+ "\"aggrQuery\":\"{\\\"size\\\":10000,\\\"_source\\\":[\\\"Data.facilityId\\\",\\\"Data.dateOfEntry\\\",\\\"Data.id\\\",\\\"Data.additionalDetails.stockEntryType\\\",\\\"Data.additionalDetails.status\\\"]}\"}";
 
 	private QueryServiceImpl queryService;
+	private ElasticSearchDao elasticSearchDao;
 
 	@BeforeEach
 	void setUp() throws Exception {
 		queryService = new QueryServiceImpl();
 
 		ElasticSearchDao dao = mock(ElasticSearchDao.class);
+		elasticSearchDao = dao;
 		when(dao.createSearchDictatorV2(any(), anyString(), anyString(), anyString()))
 				.thenReturn(new ElasticSearchDictator());
 		// A minimal source builder stands in for the filter-merging half of the pipeline, which is
@@ -90,6 +93,22 @@ class QueryServiceImplRawTest {
 		assertFalse(query.has("sort"), "no sort should appear unless one was asked for");
 		assertFalse(query.has("search_after"));
 		assertFalse(query.has("track_total_hits"));
+	}
+
+	@Test
+	@DisplayName("removed staff are left out of a raw query, as in every other query")
+	void removedStaffAreLeftOut() throws Exception {
+		assertFalse(queryService.getChartConfigurationQueryRaw(baseRequest(), queryConfig(), "stock-index-v1", "")
+				.at("/query/bool").has("must_not"), "a query without such a rule must stay as it was");
+
+		when(elasticSearchDao.buildElasticSearchQuery(any())).thenReturn(new SearchRequest("project-staff-index-v1")
+				.source(new SearchSourceBuilder().query(QueryBuilders.boolQuery()
+						.mustNot(QueryBuilders.termQuery("Data.isDeleted", true)))));
+
+		JsonNode mustNot = queryService.getChartConfigurationQueryRaw(baseRequest(), queryConfig(),
+				"project-staff-index-v1", "").at("/query/bool/must_not");
+		assertEquals(1, mustNot.size());
+		assertTrue(mustNot.at("/0/term/Data.isDeleted/value").asBoolean());
 	}
 
 	@Test
