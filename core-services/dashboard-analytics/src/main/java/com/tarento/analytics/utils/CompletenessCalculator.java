@@ -101,7 +101,8 @@ public class CompletenessCalculator {
 				continue;
 			}
 			result.put(responseKey, completeness);
-			if (Boolean.TRUE.equals(completeness.getTruncated())) {
+			// With a next page token the caller asked for a page and can read on, so that is not an error.
+			if (Boolean.TRUE.equals(completeness.getTruncated()) && completeness.getNextPageToken() == null) {
 				logger.error(
 						"Incomplete dashboard result: chart '{}' dataset '{}' returned {} document(s), {}. "
 								+ "The view is showing a partial, unordered sample. Narrow the filters or page through "

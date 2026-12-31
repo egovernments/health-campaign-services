@@ -10,10 +10,15 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tarento.analytics.dto.CompletenessDto;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 class CompletenessCalculatorTest {
 
@@ -167,6 +172,29 @@ class CompletenessCalculatorTest {
 	@DisplayName("a hits block with neither total nor documents yields no completeness")
 	void emptyHitsBlockYieldsNull() throws Exception {
 		assertNull(calculator.fromEsResponse(MAPPER.readTree("{\"hits\":{}}")));
+	}
+
+	// ---------------------------------------------------------------- logging
+
+	@Test
+	@DisplayName("a normal page is not logged as an incomplete result, a cut list without a token is")
+	void onlyResultsWithoutNextPageTokenAreLogged() throws Exception {
+		Logger logger = (Logger) LoggerFactory.getLogger(CompletenessCalculator.class);
+		ListAppender<ILoggingEvent> logged = new ListAppender<>();
+		logged.start();
+		logger.addAppender(logged);
+		try {
+			JsonNode page = MAPPER.readTree("{\"hits\":{\"total\":{\"value\":500,\"relation\":\"eq\"},\"hits\":["
+					+ "{\"_source\":{},\"sort\":[1000,\"stock-a\"]}]}}");
+			calculator.calculate(datasets(page), MAPPER.readTree(DOCUMENT_CHART), "c");
+			assertTrue(logged.list.isEmpty(), "the caller can read on with nextPageToken");
+
+			calculator.calculate(datasets(esResponse("{\"value\":500,\"relation\":\"eq\"}", 1)),
+					MAPPER.readTree(DOCUMENT_CHART), "c");
+			assertEquals(1, logged.list.size(), "this caller has no way to get the other records");
+		} finally {
+			logger.detachAppender(logged);
+		}
 	}
 
 	// ---------------------------------------------------------------- continuation token
