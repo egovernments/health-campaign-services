@@ -44,4 +44,20 @@ public class WorkerRegistryConfiguration {
     // Attendance log Kafka topic
     @Value("${attendance.log.kafka.first.signature.topic}")
     private String firstAttendanceLogTopic;
+
+    // MDMS v2 search, used for the tenant's payment field patterns
+    @Value("${egov.mdms.host}")
+    private String mdmsHost;
+
+    @Value("${egov.mdms.v2.search.endpoint:egov-mdms-service/v2/_search}")
+    private String mdmsV2SearchEndpoint;
+
+    @Value("${worker.payment.field.schema.code:HCM-ADMIN-CONSOLE.schemas}")
+    private String paymentFieldSchemaCode;
+
+    @Value("${worker.payment.field.schema.name:user-microplan-ingestion}")
+    private String paymentFieldSchemaName;
+
+    @Value("${worker.payment.field.cache.ttl.seconds:300}")
+    private Long paymentFieldCacheTtlSeconds;
 }

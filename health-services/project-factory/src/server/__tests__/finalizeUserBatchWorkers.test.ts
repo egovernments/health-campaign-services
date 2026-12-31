@@ -15,7 +15,7 @@ jest.mock('../utils/genericUtils', () => ({
 }));
 jest.mock('../utils/campaignUtils', () => ({ getLocalizedName: (k: string) => k }));
 jest.mock('../utils/sheetManageUtils', () => ({ validateResourceDetailsBeforeProcess: jest.fn() }));
-jest.mock('../utils/paymentValidationUtils', () => ({ validatePaymentFields: jest.fn() }));
+jest.mock('../utils/paymentValidationUtils', () => ({ validatePaymentFields: jest.fn(), getPaymentFieldRules: jest.fn().mockResolvedValue({}) }));
 jest.mock('../utils/transFormUtil', () => ({ DataTransformer: jest.fn() }));
 jest.mock('../config/transformConfigs', () => ({ transformConfigs: {} }));
 jest.mock('../utils/cryptUtils', () => ({ encrypt: (v: any) => v, decrypt: (v: any) => v }));
