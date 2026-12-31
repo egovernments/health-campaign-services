@@ -1,0 +1,23 @@
+{
+  "tenantId": "<tenant>",
+  "messages": [
+    {
+      "code": "DEDUPE_CARD_HEADER",
+      "message": "Duplicate children",
+      "module": "digit-ui",
+      "locale": "<locale>"
+    },
+    {
+      "code": "MODULE_CARD_DESC_DEDUPE",
+      "message": "Review children who are possibly registered two times",
+      "module": "digit-ui",
+      "locale": "<locale>"
+    },
+    {
+      "code": "DEDUPE_LINK_DEDUPE_REVIEW",
+      "message": "Review duplicates",
+      "module": "digit-ui",
+      "locale": "<locale>"
+    }
+  ]
+}

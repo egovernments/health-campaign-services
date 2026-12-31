@@ -2,6 +2,11 @@
 
 All notable changes to this module will be documented in this file.
 
+## 1.2.6 - 2026-12-22
+
+- Added config flag `egov.downsync.changed.family.enabled` (default `false`). When it is on, an incremental downsync finds each household where any record of the family changed (member, individual, beneficiary, task, side effect, referral) and sends the whole family. Without it, a changed dose does not reach a phone if the household, member, individual and beneficiary did not change too. The matview flow and the pre-generated files do not use the flag.
+- Added indexes on `side_effect.taskClientReferenceId` and `referral.projectBeneficiaryClientReferenceId` for this search.
+
 ## 1.2.5 - 2026-07-20
 
 - Validator unbundle: added config flag `referralmanagement.relationship.validation` (default `false`, read live) that gates cross-entity **existence** checks (project, project-beneficiary, project-task, referrer, recipient staff/facility, side-effect) on the referral & side-effect create/update chains, so a record is not rejected while a referenced parent is still on the persister queue (offline-first). The `recipientType` enum check and all structural/uniqueness checks remain on. Set `true` to enforce.
