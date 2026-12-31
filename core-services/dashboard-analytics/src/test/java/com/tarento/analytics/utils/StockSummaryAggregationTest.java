@@ -302,7 +302,7 @@ class StockSummaryAggregationTest {
 	}
 
 	@Test
-	@DisplayName("balance is accepted minus issued minus returned")
+	@DisplayName("balance is received minus issued minus returned")
 	void balanceFollowsTheDashboardFormula() throws Exception {
 		JsonNode merged = MAPPER.readTree("{\"aggregations\":{\""
 				+ StockSummaryAggregation.AGG_BY_FACILITY + "\":{\"buckets\":[{\"key\":\"F1\",\"byProduct\":{"
@@ -317,6 +317,22 @@ class StockSummaryAggregationTest {
 		assertEquals(30L, row.get("totalIssued"));
 		assertEquals(20L, row.get("totalReturned"));
 		assertEquals(50L, row.get("balance"));
+	}
+
+	@Test
+	@DisplayName("stock that came back and was accepted is part of the balance")
+	void acceptedReturnIsPartOfTheBalance() throws Exception {
+		JsonNode merged = MAPPER.readTree("{\"aggregations\":{\""
+				+ StockSummaryAggregation.AGG_BY_FACILITY + "\":{\"buckets\":[{\"key\":\"F1\",\"byProduct\":{"
+				+ "\"buckets\":[{\"key\":\"P1\",\"issuedOut\":{\"qty\":{\"value\":200}}}]}}]},\""
+				+ StockSummaryAggregation.AGG_BY_TRANSACTING_FACILITY + "\":{\"buckets\":[{\"key\":\"F1\",\"byProduct\":{"
+				+ "\"buckets\":[{\"key\":\"P1\",\"receivedCounterparty\":{\"qty\":{\"value\":500}},"
+				+ "\"returnedReceivedCounterparty\":{\"qty\":{\"value\":50}}}]}}]}}}");
+
+		Map<String, Object> row = firstRow(assembleAll(merged));
+
+		assertEquals(500L, row.get("totalAccepted"));
+		assertEquals(350L, row.get("balance"));
 	}
 
 	@Test

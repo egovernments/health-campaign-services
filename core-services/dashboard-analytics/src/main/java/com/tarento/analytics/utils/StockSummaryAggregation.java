@@ -427,7 +427,7 @@ public class StockSummaryAggregation {
 			row.put("totalIssued", issued);
 			row.put("totalRejected", rejected);
 			row.put("totalReturned", returned);
-			row.put("balance", accepted - issued - returned);
+			row.put("balance", received - issued - returned);
 			if (withIncoming) {
 				row.put("totalInTransitIn", measures.getOrDefault(Measure.IN_TRANSIT_IN, 0L));
 			}
